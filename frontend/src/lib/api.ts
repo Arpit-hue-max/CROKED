@@ -87,12 +87,8 @@ export interface PredictionResponse {
 }
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
   const headers = new Headers(options.headers || {});
   headers.set("Accept", "application/json");
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
 
   const res = await fetch(`${API_BASE}${path}`, {
     cache: "no-store",
@@ -132,41 +128,7 @@ export interface WatchlistStock {
   change_percent: number;
 }
 
-export function registerUser(email: string, password: string) {
-  return apiFetch<{ id: number; email: string }>("/api/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-}
 
-export function loginUser(email: string, password: string) {
-  return apiFetch<{ access_token: string; token_type: string }>("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-}
-
-export function forgotPassword(email: string) {
-  return apiFetch<{ status: string; message: string }>("/api/auth/forgot-password", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
-  });
-}
-
-export function resetPassword(email: string, code: string, newPassword: string) {
-  return apiFetch<{ status: string; message: string }>("/api/auth/reset-password", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, code, new_password: newPassword }),
-  });
-}
-
-export function getMe() {
-  return apiFetch<{ id: number; email: string }>("/api/auth/me");
-}
 
 export function fetchWatchlist() {
   return apiFetch<WatchlistStock[]>("/api/watchlist");

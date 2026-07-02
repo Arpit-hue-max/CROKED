@@ -7,9 +7,6 @@ import {
   Settings,
   BookOpen,
   HelpCircle,
-  User as UserIcon,
-  LogIn,
-  LogOut,
   LayoutDashboard,
   Gauge,
   Palette,
@@ -24,10 +21,6 @@ export interface HeaderProps {
   setCurrentTab: (tab: "dashboard" | "drift") => void;
   marketOpen: boolean;
   istTime: string;
-  token: string | null;
-  user: { email: string } | null;
-  handleLogout: () => void;
-  setIsAuthOpen: (open: boolean) => void;
   setIsMapOpen: (open: boolean) => void;
   onSelectSymbol: (symbol: string) => void;
   accentColor: "cyan" | "emerald" | "indigo" | "violet";
@@ -39,7 +32,6 @@ export interface HeaderProps {
     sensex: { val: number; change: number; pct: number };
     banknifty: { val: number; change: number; pct: number };
   };
-  // marketMode removed — simulation feature has been removed
 }
 
 export const ACCENTS = {
@@ -115,9 +107,6 @@ export default function Header({
   setCurrentTab,
   marketOpen,
   istTime,
-  user,
-  handleLogout,
-  setIsAuthOpen,
   setIsMapOpen,
   onSelectSymbol,
   accentColor,
@@ -378,30 +367,6 @@ export default function Header({
                 </AnimatePresence>
               </div>
 
-              {/* Login / User profile */}
-              {user ? (
-                <div className="flex items-center gap-2 bg-white border border-slate-200 pl-3 pr-2 py-1.5 rounded-xl text-xs font-semibold text-slate-700 shadow-sm">
-                  <UserIcon className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                  <span className="hidden xl:inline text-slate-600 truncate max-w-[100px]">{user.email}</span>
-                  <button
-                    onClick={handleLogout}
-                    className="text-rose-600 hover:text-rose-500 transition flex items-center gap-1 border-l border-slate-200 pl-2 ml-1 text-[11px]"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Logout</span>
-                  </button>
-                </div>
-              ) : (
-                <motion.button
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => setIsAuthOpen(true)}
-                  className={`flex items-center gap-1.5 rounded-xl ${activeTheme.primary} ${activeTheme.hoverBg} text-white px-3.5 py-2 text-xs font-bold transition shadow-md ${activeTheme.shadow}`}
-                >
-                  <LogIn className="h-3.5 w-3.5" />
-                  <span>Login</span>
-                </motion.button>
-              )}
             </div>
           </div>
 

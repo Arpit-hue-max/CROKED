@@ -18,7 +18,6 @@ import IndicatorChart from "@/components/IndicatorChart";
 import PredictionPanel from "@/components/PredictionPanel";
 import PriceChart from "@/components/PriceChart";
 import StockSearchBar from "@/components/StockSearch";
-import HolographicCore3D from "@/components/HolographicCore3D";
 import DriftMonitor from "@/components/DriftMonitor";
 import ThreeDCard from "@/components/ThreeDCard";
 import ThreeDMarketGauge from "@/components/ThreeDMarketGauge";
@@ -29,12 +28,7 @@ import {
   fetchWatchlist,
   addToWatchlist,
   removeFromWatchlist,
-  getMe,
   fetchStockQuotes,
-  loginUser,
-  registerUser,
-  forgotPassword,
-  resetPassword,
   type PredictionResponse,
   type StockDataResponse,
   type WatchlistStock,
@@ -77,11 +71,8 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [predError, setPredError] = useState<string | null>(null);
 
-  // Authentication & Watchlist states
-  const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<{ email: string } | null>(null);
+  // Watchlist states
   const [watchlist, setWatchlist] = useState<WatchlistStock[]>([]);
-  const [authChecking, setAuthChecking] = useState(true);
   const [currentTab, setCurrentTab] = useState<"dashboard" | "drift">("dashboard");
   const [subTab, setSubTab] = useState<"news" | "institutional" | "macro" | "delivery">("news");
 
@@ -177,137 +168,15 @@ export default function Dashboard() {
     watchlistRef.current = watchlist;
   }, [watchlist]);
 
-  // Authentication form states for embedded Landing Page
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authConfirmPassword, setAuthConfirmPassword] = useState("");
-  const [authShowPassword, setAuthShowPassword] = useState(false);
-  const [authTab, setAuthTab] = useState<"signin" | "signup" | "forgot" | "verify" | "reset-success">("signin");
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
 
-  // Forgot Password / Verify Code States
-  const [authVerifyCode, setAuthVerifyCode] = useState("");
-  const [authEnteredCode, setAuthEnteredCode] = useState("");
-  const [authNewPassword, setAuthNewPassword] = useState("");
-  const [authShowNewPassword, setAuthShowNewPassword] = useState(false);
-  
-  // Mascot focus states
-  const [isEmailFocused, setIsEmailFocused] = useState(false);
-  const [isPasswordFocused, setIsPasswordFocused] = useState(false);
-  const [authSuccess, setAuthSuccess] = useState(false);
 
-  // Ref to focus email input
-  const authEmailInputRef = useRef<HTMLInputElement>(null);
 
-  const handleOpenAuth = () => {
-    setAuthTab("signin");
-    setAuthError(null);
-    setTimeout(() => {
-      authEmailInputRef.current?.focus();
-      authEmailInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 50);
-  };
 
-  const handleAuthLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthSuccess(false);
-    try {
-      const data = await loginUser(authEmail, authPassword);
-      localStorage.setItem("token", data.access_token);
-      setAuthSuccess(true);
-      setTimeout(() => {
-        setToken(data.access_token);
-        setAuthSuccess(false);
-        setAuthEmail("");
-        setAuthPassword("");
-      }, 1100);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Authentication failed");
-    } finally {
-      setTimeout(() => setAuthLoading(false), 1100);
-    }
-  };
-
-  const handleAuthRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (authPassword !== authConfirmPassword) {
-      setAuthError("Passwords do not match");
-      return;
-    }
-    if (authPassword.length < 8) {
-      setAuthError("Password must be at least 8 characters");
-      return;
-    }
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthSuccess(false);
-    try {
-      await registerUser(authEmail, authPassword);
-      setAuthSuccess(true);
-      setTimeout(() => {
-        setAuthSuccess(false);
-        setAuthTab("signin");
-        setAuthPassword("");
-        setAuthConfirmPassword("");
-        setAuthError(null);
-      }, 1100);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Registration failed");
-    } finally {
-      setTimeout(() => setAuthLoading(false), 1100);
-    }
-  };
-
-  const handleAuthForgotSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!authEmail.trim()) { setAuthError("Please enter your email address"); return; }
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      await forgotPassword(authEmail);
-      setAuthVerifyCode(""); // Code is NOT returned from API (security) — user checks email/console
-      setAuthTab("verify");
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Failed to generate verification code");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleAuthVerifySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (authNewPassword.length < 8) {
-      setAuthError("New password must be at least 8 characters");
-      return;
-    }
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      await resetPassword(authEmail, authEnteredCode, authNewPassword);
-      setAuthTab("reset-success");
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Failed to reset password");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  // Load settings and token on mount
+  // Load settings on mount
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const savedToken = localStorage.getItem("token");
       const savedAccent = localStorage.getItem("accentColor") as "cyan" | "emerald" | "indigo" | "violet" | null;
       setTimeout(() => {
-        if (savedToken && savedToken !== "undefined" && savedToken !== "null") {
-          setToken(savedToken);
-        } else {
-          localStorage.removeItem("token");
-          setToken(null);
-          setAuthChecking(false);
-        }
         if (savedAccent && ["cyan", "emerald", "indigo", "violet"].includes(savedAccent)) {
           setAccentColor(savedAccent);
         }
@@ -350,28 +219,15 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, []);
 
-  // Fetch me and watchlist on token update
+  // Load watchlist on mount
   const loadUserData = useCallback(async () => {
-    if (!token || token === "undefined" || token === "null") {
-      setUser(null);
-      setWatchlist([]);
-      setAuthChecking(false);
-      return;
-    }
     try {
-      const me = await getMe();
-      setUser({ email: me.email });
       const list = await fetchWatchlist();
       setWatchlist(list);
     } catch {
-      localStorage.removeItem("token");
-      setToken(null);
-      setUser(null);
       setWatchlist([]);
-    } finally {
-      setAuthChecking(false);
     }
-  }, [token]);
+  }, []);
 
   // Load actual live prices for ticker stocks and index prices in one fast batch request
   const loadLiveMarketRates = useCallback(async () => {
@@ -457,14 +313,6 @@ export default function Dashboard() {
       loadUserData();
     }, 0);
   }, [loadUserData]);
-
-
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    setToken(null);
-    setUser(null);
-    setWatchlist([]);
-  };
 
   // Dynamic default symbol and period on marketType changes
   useEffect(() => {
@@ -579,11 +427,6 @@ export default function Dashboard() {
   const activeTheme = ACCENTS[accentColor];
 
   const handleToggleWatchlist = async () => {
-    if (!token) {
-      handleOpenAuth();
-      return;
-    }
-
     const isWatchlisted = watchlist.some((w) => w.symbol.toUpperCase() === canonicalSymbol.toUpperCase());
     try {
       if (isWatchlisted) {
@@ -700,16 +543,7 @@ export default function Dashboard() {
     { symbol: "CL=F", name: "Crude Oil", price: "78.45", pct: "-1.44%", isPositive: false }
   ];
 
-  if (authChecking) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#020617] text-white">
-        <div className="flex flex-col items-center gap-4 text-center">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-amber-500 border-t-transparent"></div>
-          <p className="text-[10px] font-black tracking-widest text-slate-500 uppercase">Verifying secure session...</p>
-        </div>
-      </div>
-    );
-  }
+
 
   return (
     <div className="w-full bg-transparent text-slate-800">
@@ -718,10 +552,6 @@ export default function Dashboard() {
         setCurrentTab={setCurrentTab}
         marketOpen={marketOpen}
         istTime={istTime}
-        token={token}
-        user={user}
-        handleLogout={handleLogout}
-        setIsAuthOpen={handleOpenAuth}
         setIsMapOpen={setIsMapOpen}
         onSelectSymbol={setSymbol}
         accentColor={accentColor}
@@ -779,491 +609,7 @@ export default function Dashboard() {
       {/* Main Content Area with 3D Revolving Tab Transitions */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-4 space-y-4">
       <AnimatePresence mode="wait">
-        {!token ? (
-          <motion.div 
-            key="auth-gate"
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={{ duration: 0.45, ease: "easeOut" }}
-            className="w-full max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch py-8"
-          >
-            {/* Left Column: Product Showcase & 3D Interactive Mascot */}
-            <div className="lg:col-span-7 flex flex-col justify-between bg-white border border-slate-200/80 rounded-3xl p-8 relative overflow-hidden shadow-xs">
-              <div className="space-y-4">
-                {/* Logo and Tagline */}
-                <div className="flex items-center gap-3">
-                  <div className={`h-11 w-11 rounded-xl bg-gradient-to-tr ${activeTheme.gradient} p-2 text-white flex items-center justify-center shadow-md ${activeTheme.shadow}`}>
-                    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M12 2v20" strokeWidth="2" />
-                      <rect x="10" y="5" width="4" height="13" fill="currentColor" rx="0.5" />
-                    </svg>
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-black tracking-tight text-slate-900 leading-tight">CROKED</h3>
-                    <p className={`text-[10px] font-bold uppercase tracking-widest ${activeTheme.text}`}>Stock Intelligence App</p>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 leading-tight">
-                    Machine Learning Powered <br/>
-                    <span className={`bg-gradient-to-r ${activeTheme.gradient} bg-clip-text text-transparent`}>
-                      Indian Stock Market Analytics
-                    </span>
-                  </h1>
-                  <p className="text-slate-500 text-sm max-w-xl leading-relaxed">
-                    Access forward-looking predictive modeling, real-time news sentiment parsing, and walk-forward validated analytics for NSE/BSE equities.
-                  </p>
-                </div>
-              </div>
-
-              {/* 3D Animated Robot Mascot - Centerpiece */}
-              <div className="w-full h-[280px] my-4 relative">
-                <HolographicCore3D
-                  isEmailFocused={isEmailFocused}
-                  isPasswordFocused={isPasswordFocused}
-                  loading={authLoading}
-                  error={authError}
-                  success={authSuccess}
-                  accentColor={accentColor}
-                />
-              </div>
-
-              {/* Sleek Features Showcase Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-slate-100">
-                <div className="space-y-1">
-                  <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-cyan-500 animate-pulse"></span>
-                    Ensemble Predictors
-                  </h4>
-                  <p className="text-[10px] text-slate-500 leading-normal">
-                    Combines XGBoost classifiers & LSTM regressors for trend estimates.
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-50"></span>
-                    Live Sentiment
-                  </h4>
-                  <p className="text-[10px] text-slate-500 leading-normal">
-                    Lexicon-based sentiment extraction from Google News RSS.
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
-                    Drift Monitor
-                  </h4>
-                  <p className="text-[10px] text-slate-500 leading-normal">
-                    Walk-forward error logging and real-time accuracy scoring.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Right Column: Clean Embedded Login/Signup Card */}
-            <div className="lg:col-span-5 flex flex-col justify-center bg-white border border-slate-200/80 rounded-3xl p-8 shadow-xs relative overflow-hidden min-h-[480px]">
-              {/* Tabs Switcher - only visible on signin/signup */}
-              {(authTab === "signin" || authTab === "signup") && (
-                <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/60 mb-6">
-                  <button
-                    onClick={() => { setAuthTab("signin"); setAuthError(null); }}
-                    className={`flex-1 py-2.5 text-xs font-bold rounded-xl transition ${
-                      authTab === "signin"
-                        ? "bg-white text-slate-900 shadow-xs border border-slate-200"
-                        : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    Sign In
-                  </button>
-                  <button
-                    onClick={() => { setAuthTab("signup"); setAuthError(null); }}
-                    className={`flex-1 py-2.5 text-xs font-bold rounded-xl transition ${
-                      authTab === "signup"
-                        ? "bg-white text-slate-900 shadow-xs border border-slate-200"
-                        : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    Create Account
-                  </button>
-                </div>
-              )}
-
-              {/* Headers for non-signin/signup states */}
-              {authTab === "forgot" && (
-                <div className="flex items-center gap-2 mb-5">
-                  <button onClick={() => { setAuthTab("signin"); setAuthError(null); }} className="text-slate-400 hover:text-slate-600 transition">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
-                    </svg>
-                  </button>
-                  <div>
-                    <h2 className="text-sm font-black text-slate-900 leading-tight">Reset Password</h2>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Verification code will be logged to console</p>
-                  </div>
-                </div>
-              )}
-
-              {authTab === "verify" && (
-                <div className="flex items-center gap-2 mb-5">
-                  <button onClick={() => { setAuthTab("forgot"); setAuthError(null); }} className="text-slate-400 hover:text-slate-600 transition">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
-                    </svg>
-                  </button>
-                  <div>
-                    <h2 className="text-sm font-black text-slate-900 leading-tight">Enter Code</h2>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Check console / screen for code</p>
-                  </div>
-                </div>
-              )}
-
-              {authError && (
-                <motion.div
-                  initial={{ opacity: 0, y: -8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3.5 text-xs text-rose-600 font-semibold text-center leading-normal"
-                >
-                  {authError}
-                </motion.div>
-              )}
-
-              {authSuccess && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3.5 text-xs text-emerald-600 font-semibold text-center leading-normal"
-                >
-                  {authTab === "signin" ? "✓ Success! Logging you in..." : "✓ Success! Account created, redirecting to login..."}
-                </motion.div>
-              )}
-
-              <AnimatePresence mode="wait">
-                {authTab === "signin" && (
-                  <motion.form
-                    key="signin-form"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    onSubmit={handleAuthLogin}
-                    className="space-y-4"
-                  >
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Email Address</label>
-                      <input
-                        ref={authEmailInputRef}
-                        type="email"
-                        required
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        onFocus={() => setIsEmailFocused(true)}
-                        onBlur={() => setIsEmailFocused(false)}
-                        placeholder="you@example.com"
-                        className="w-full rounded-xl border border-slate-250 bg-slate-50/50 py-3 px-4 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-450 focus:border-slate-450 transition-all duration-200 font-medium"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Password</label>
-                      <div className="relative">
-                        <input
-                          type={authShowPassword ? "text" : "password"}
-                          required
-                          value={authPassword}
-                          onChange={(e) => setAuthPassword(e.target.value)}
-                          onFocus={() => setIsPasswordFocused(true)}
-                          onBlur={() => setIsPasswordFocused(false)}
-                          placeholder="••••••••"
-                          className="w-full rounded-xl border border-slate-250 bg-slate-50/50 py-3 pl-4 pr-10 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-450 focus:border-slate-450 transition-all duration-200 font-medium"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setAuthShowPassword(v => !v)}
-                          className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-655 transition"
-                        >
-                          {authShowPassword ? (
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L17.772 17.772m0 0a9.043 9.043 0 01-5.772 1.728 9.043 9.043 0 01-5.772-1.728m0 0l-3.21-3.21" />
-                            </svg>
-                          ) : (
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.644 10.542 10.542 0 0110.485-5.322 10.542 10.542 0 0110.485 5.322 1.012 1.012 0 010 .644 10.543 10.543 0 01-10.485 5.322 10.543 10.543 0 01-10.485-5.322z" />
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            </svg>
-                          )}
-                        </button>
-                      </div>
-                      <div className="text-right mt-1.5">
-                        <button
-                          type="button"
-                          onClick={() => { setAuthTab("forgot"); setAuthError(null); }}
-                          className="text-[10px] font-bold text-slate-500 hover:text-slate-800 transition"
-                        >
-                          Forgot password?
-                        </button>
-                      </div>
-                    </div>
-
-                    <motion.button
-                      whileHover={{ scale: 1.015 }}
-                      whileTap={{ scale: 0.985 }}
-                      type="submit"
-                      disabled={authLoading}
-                      className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white transition ${activeTheme.primary} ${activeTheme.hoverBg} disabled:opacity-50 disabled:cursor-not-allowed mt-2 shadow-xs`}
-                    >
-                      {authLoading ? (
-                        <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                      ) : "Sign In to Dashboard"}
-                    </motion.button>
-                  </motion.form>
-                )}
-
-                {authTab === "signup" && (
-                  <motion.form
-                    key="signup-form"
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 20 }}
-                    onSubmit={handleAuthRegister}
-                    className="space-y-4"
-                  >
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Email Address</label>
-                      <input
-                        type="email"
-                        required
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        onFocus={() => setIsEmailFocused(true)}
-                        onBlur={() => setIsEmailFocused(false)}
-                        placeholder="you@example.com"
-                        className="w-full rounded-xl border border-slate-250 bg-slate-50/50 py-3 px-4 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-450 focus:border-slate-450 transition-all duration-200 font-medium"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Password</label>
-                      <input
-                        type="password"
-                        required
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        onFocus={() => setIsPasswordFocused(true)}
-                        onBlur={() => setIsPasswordFocused(false)}
-                        placeholder="Min. 8 characters"
-                        className="w-full rounded-xl border border-slate-250 bg-slate-50/50 py-3 px-4 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-450 focus:border-slate-450 transition-all duration-200 font-medium"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Confirm Password</label>
-                      <input
-                        type="password"
-                        required
-                        value={authConfirmPassword}
-                        onChange={(e) => setAuthConfirmPassword(e.target.value)}
-                        placeholder="Repeat password"
-                        className="w-full rounded-xl border border-slate-250 bg-slate-50/50 py-3 px-4 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-450 focus:border-slate-450 transition-all duration-200 font-medium"
-                      />
-                      {authConfirmPassword && (
-                        <p className={`text-[10px] font-semibold mt-1.5 ${authPassword === authConfirmPassword ? "text-emerald-600" : "text-rose-600"}`}>
-                          {authPassword === authConfirmPassword ? "✓ Passwords match" : "✗ Passwords do not match"}
-                        </p>
-                      )}
-                    </div>
-
-                    <motion.button
-                      whileHover={{ scale: 1.015 }}
-                      whileTap={{ scale: 0.985 }}
-                      type="submit"
-                      disabled={authLoading}
-                      className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white transition ${activeTheme.primary} ${activeTheme.hoverBg} disabled:opacity-50 disabled:cursor-not-allowed mt-2 shadow-xs`}
-                    >
-                      {authLoading ? (
-                        <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                      ) : "Create Free Account"}
-                    </motion.button>
-                  </motion.form>
-                )}
-
-                {authTab === "forgot" && (
-                  <motion.form
-                    key="forgot-form"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    onSubmit={handleAuthForgotSubmit}
-                    className="space-y-4"
-                  >
-                    <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 text-slate-450 shrink-0 mt-0.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
-                      </svg>
-                      <p className="leading-relaxed">
-                        Enter your registered email and we will generate a 6-digit verification code to reset your password.
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Email Address</label>
-                      <input
-                        type="email"
-                        required
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        onFocus={() => setIsEmailFocused(true)}
-                        onBlur={() => setIsEmailFocused(false)}
-                        placeholder="you@example.com"
-                        className="w-full rounded-xl border border-slate-250 bg-slate-50/50 py-3 px-4 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-450 focus:border-slate-450 transition-all duration-200 font-medium"
-                      />
-                    </div>
-
-                    <motion.button
-                      whileHover={{ scale: 1.015 }}
-                      whileTap={{ scale: 0.985 }}
-                      type="submit"
-                      disabled={authLoading}
-                      className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white transition ${activeTheme.primary} ${activeTheme.hoverBg} disabled:opacity-50 disabled:cursor-not-allowed shadow-xs`}
-                    >
-                      {authLoading ? (
-                        <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                      ) : "Send Reset Code"}
-                    </motion.button>
-                  </motion.form>
-                )}
-
-                {authTab === "verify" && (
-                  <motion.form
-                    key="verify-form"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    onSubmit={handleAuthVerifySubmit}
-                    className="space-y-4"
-                  >
-                    {authVerifyCode ? (
-                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-3">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 text-slate-450 shrink-0">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 01-1.043 3.296 3.745 3.745 0 01-3.296 1.043A3.745 3.745 0 0112 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 01-3.296-1.043 3.745 3.745 0 01-1.043-3.296A3.745 3.745 0 013 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 011.043-3.296 3.746 3.746 0 013.296-1.043A3.746 3.746 0 0112 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 013.296 1.043 3.746 3.746 0 011.043 3.296A3.745 3.745 0 0121 12z" />
-                        </svg>
-                        <div>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Demo Reset Code</p>
-                          <p className="text-lg font-black font-mono text-slate-800 tracking-widest mt-0.5">{authVerifyCode}</p>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-3">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 text-amber-500 shrink-0">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
-                        </svg>
-                        <div>
-                          <p className="text-[9px] font-bold text-amber-700 uppercase tracking-wider">Check Your Email</p>
-                          <p className="text-xs font-semibold text-amber-800 mt-0.5">The 6-digit code was sent to your email or logged to the server console.</p>
-                        </div>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Verification Code</label>
-                      <input
-                        type="text"
-                        required
-                        value={authEnteredCode}
-                        onChange={(e) => setAuthEnteredCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                        placeholder="6-digit code"
-                        maxLength={6}
-                        className="w-full rounded-xl border border-slate-250 bg-slate-50/50 py-3 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-450 focus:border-slate-450 transition-all duration-200 font-mono tracking-[0.3em] text-center"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">New Password</label>
-                      <div className="relative">
-                        <input
-                          type={authShowNewPassword ? "text" : "password"}
-                          required
-                          value={authNewPassword}
-                          onChange={(e) => setAuthNewPassword(e.target.value)}
-                          placeholder="Min. 8 characters"
-                          className="w-full rounded-xl border border-slate-250 bg-slate-50/50 py-3 pl-4 pr-10 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-450 focus:border-slate-450 transition-all duration-200 font-medium"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setAuthShowNewPassword(v => !v)}
-                          className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-655 transition"
-                        >
-                          {authShowNewPassword ? (
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L17.772 17.772m0 0a9.043 9.043 0 01-5.772 1.728 9.043 9.043 0 01-5.772-1.728m0 0l-3.21-3.21" />
-                            </svg>
-                          ) : (
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.644 10.542 10.542 0 0110.485-5.322 10.542 10.542 0 0110.485 5.322 1.012 1.012 0 010 .644 10.543 10.543 0 01-10.485 5.322 10.543 10.543 0 01-10.485-5.322z" />
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            </svg>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <motion.button
-                      whileHover={{ scale: 1.015 }}
-                      whileTap={{ scale: 0.985 }}
-                      type="submit"
-                      disabled={authLoading}
-                      className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white transition ${activeTheme.primary} ${activeTheme.hoverBg} disabled:opacity-50 disabled:cursor-not-allowed shadow-xs`}
-                    >
-                      {authLoading ? (
-                        <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                      ) : "Reset Password"}
-                    </motion.button>
-                  </motion.form>
-                )}
-
-                {authTab === "reset-success" && (
-                  <motion.div
-                    key="success"
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="text-center py-6 space-y-4"
-                  >
-                    <div className="h-12 w-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center mx-auto animate-bounce">
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-6 h-6">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                    <div>
-                      <h3 className="text-base font-black text-slate-900 leading-tight">Password Updated</h3>
-                      <p className="text-xs text-slate-500 mt-1.5 max-w-[240px] mx-auto leading-relaxed">
-                        Your password has been successfully updated. You can now sign in using your new password.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => { setAuthTab("signin"); setAuthError(null); }}
-                      className={`px-5 py-2.5 text-xs font-bold text-white rounded-xl transition ${activeTheme.primary} ${activeTheme.hoverBg} shadow-sm`}
-                    >
-                      Back to Sign In
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </motion.div>
-        ) : currentTab === "drift" ? (
+        {currentTab === "drift" ? (
           <motion.div
             key="drift-tab"
             initial={{ opacity: 0, rotateY: -35, z: -100 }}
