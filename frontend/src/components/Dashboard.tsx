@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Activity, 
@@ -12,7 +14,8 @@ import {
   Globe, 
   Percent, 
   LineChart, 
-  BookOpen
+  BookOpen,
+  LogIn,
 } from "lucide-react";
 import IndicatorChart from "@/components/IndicatorChart";
 import PredictionPanel from "@/components/PredictionPanel";
@@ -21,6 +24,7 @@ import StockSearchBar from "@/components/StockSearch";
 import DriftMonitor from "@/components/DriftMonitor";
 import ThreeDCard from "@/components/ThreeDCard";
 import ThreeDMarketGauge from "@/components/ThreeDMarketGauge";
+import Loading3DScene from "@/components/Loading3DScene";
 import Header, { ACCENTS } from "@/components/Header";
 import {
   fetchPrediction,
@@ -29,6 +33,12 @@ import {
   addToWatchlist,
   removeFromWatchlist,
   fetchStockQuotes,
+  getMe,
+  getStoredToken,
+  getTokenEmailHint,
+  clearStoredToken,
+  ApiError,
+  type UserProfile,
   type PredictionResponse,
   type StockDataResponse,
   type WatchlistStock,
@@ -60,6 +70,11 @@ const TICKER_SYMBOLS = [
 
 
 export default function Dashboard() {
+  const router = useRouter();
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authVerified, setAuthVerified] = useState(false);
+
   const [symbol, setSymbol] = useState("RELIANCE.NS");
   const [period, setPeriod] = useState("5d");
   const [model, setModel] = useState("Ensemble");
@@ -219,15 +234,78 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, []);
 
-  // Load watchlist on mount
+  // Load authenticated user and watchlist on mount
   const loadUserData = useCallback(async () => {
-    try {
-      const list = await fetchWatchlist();
-      setWatchlist(list);
-    } catch {
+    const token = getStoredToken();
+    if (!token) {
+      setUser(null);
+      setAuthVerified(false);
       setWatchlist([]);
+      setAuthChecked(true);
+      return;
+    }
+
+    const emailHint = getTokenEmailHint();
+    if (emailHint) {
+      setUser((prev) => prev ?? { id: 0, email: emailHint });
+    }
+
+    try {
+      const me = await getMe();
+      setUser(me);
+      setAuthVerified(true);
+      try {
+        const list = await fetchWatchlist();
+        setWatchlist(list);
+      } catch (watchErr) {
+        if (watchErr instanceof ApiError && watchErr.status === 401) {
+          clearStoredToken();
+          setUser(null);
+          setAuthVerified(false);
+          setWatchlist([]);
+        } else {
+          console.warn("Failed to load watchlist while signed in:", watchErr);
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearStoredToken();
+        setUser(null);
+        setAuthVerified(false);
+        setWatchlist([]);
+      } else {
+        console.warn("Could not verify session with backend:", err);
+      }
+    } finally {
+      setAuthChecked(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (authChecked && !user) {
+      router.replace("/login?next=/");
+    }
+  }, [authChecked, user, router]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "token") {
+        loadUserData();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [loadUserData]);
+
+  const handleLogout = useCallback(() => {
+    clearStoredToken();
+    setUser(null);
+    setAuthVerified(false);
+    setWatchlist([]);
+    setStockData(null);
+    setPrediction(null);
+    router.replace("/login");
+  }, [router]);
 
   // Load actual live prices for ticker stocks and index prices in one fast batch request
   const loadLiveMarketRates = useCallback(async () => {
@@ -299,14 +377,15 @@ export default function Dashboard() {
     }
   }, []);
 
-  // Poll live market rates every 15 seconds for fresh updates
+  // Poll live market rates every 15 seconds for fresh updates (authenticated only)
   useEffect(() => {
+    if (!authVerified) return;
     loadLiveMarketRates();
     const interval = setInterval(() => {
       loadLiveMarketRates();
     }, 15000);
     return () => clearInterval(interval);
-  }, [loadLiveMarketRates]);
+  }, [authVerified, loadLiveMarketRates]);
 
   useEffect(() => {
     setTimeout(() => {
@@ -394,16 +473,18 @@ export default function Dashboard() {
   }, [symbol, period, model, marketType]);
 
   useEffect(() => {
+    if (!authVerified) return;
     setTimeout(() => {
       loadData();
     }, 0);
-  }, [loadData]);
+  }, [authVerified, loadData]);
 
   useEffect(() => {
+    if (!authVerified) return;
     setTimeout(() => {
       loadPrediction();
     }, 0);
-  }, [loadPrediction]);
+  }, [authVerified, loadPrediction]);
 
   // Update liveData from stockData — no simulation tick
   useEffect(() => {
@@ -427,6 +508,10 @@ export default function Dashboard() {
   const activeTheme = ACCENTS[accentColor];
 
   const handleToggleWatchlist = async () => {
+    if (!user) {
+      router.push("/login?next=/");
+      return;
+    }
     const isWatchlisted = watchlist.some((w) => w.symbol.toUpperCase() === canonicalSymbol.toUpperCase());
     try {
       if (isWatchlisted) {
@@ -545,8 +630,20 @@ export default function Dashboard() {
 
 
 
+  if (!authChecked || !user || !authVerified) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#09090b]">
+        <Loading3DScene
+          variant="fullscreen"
+          title={authChecked && !user ? "Redirecting to Sign In" : "Verifying CROOKED Session"}
+          subtitle="Sign in is required before accessing live market telemetry and ML forecasts…"
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="w-full bg-transparent text-slate-800">
+    <div className="w-full bg-transparent text-zinc-100">
       <Header
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
@@ -558,12 +655,14 @@ export default function Dashboard() {
         setAccentColor={handleSetAccentColor}
         marketType={marketType}
         setMarketType={setMarketType}
+        user={user}
+        onLogout={handleLogout}
         indexPrices={indexPrices}
       />
 
       {/* Live ticking stock tape */}
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      <div className="w-full overflow-hidden bg-white border border-slate-200/80 rounded-2xl py-2 relative z-10 shadow-xs">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-3">
+      <div className="w-full overflow-hidden bg-[#111115]/95 border border-zinc-800/90 rounded-2xl py-2 relative z-10 shadow-sm">
         <motion.div
           animate={{ x: [0, -1080] }}
           transition={{
@@ -585,19 +684,19 @@ export default function Dashboard() {
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }
               }}
-              className={`inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-slate-50/60 border border-slate-200/80 cursor-pointer shadow-xs transition select-none ${
+              className={`inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-zinc-900/90 border border-zinc-800 cursor-pointer shadow-xs transition select-none ${
                 accentColor === "cyan" 
-                  ? "hover:border-amber-300 hover:bg-amber-50/15" 
+                  ? "hover:border-amber-500/50 hover:bg-amber-500/10" 
                   : accentColor === "emerald" 
-                    ? "hover:border-emerald-300 hover:bg-emerald-50/15" 
+                    ? "hover:border-emerald-500/50 hover:bg-emerald-500/10" 
                     : accentColor === "indigo" 
-                      ? "hover:border-orange-300 hover:bg-orange-50/15" 
-                      : "hover:border-rose-300 hover:bg-rose-50/15"
+                      ? "hover:border-orange-500/50 hover:bg-orange-500/10" 
+                      : "hover:border-rose-500/50 hover:bg-rose-500/10"
               }`}
             >
-              <span className="text-[9px] font-black uppercase text-slate-400 tracking-wide">{item.name}</span>
-              <span className="text-[10px] font-mono font-bold text-slate-800">₹{item.price}</span>
-              <span className={`text-[9px] font-mono font-black ${item.isPositive ? "text-emerald-600" : "text-rose-600"}`}>
+              <span className="text-[9px] font-black uppercase text-zinc-400 tracking-wide">{item.name}</span>
+              <span className="text-[10px] font-mono font-bold text-zinc-100">₹{item.price}</span>
+              <span className={`text-[9px] font-mono font-black ${item.isPositive ? "text-emerald-400" : "text-rose-400"}`}>
                 {item.pct}
               </span>
             </div>
@@ -633,14 +732,27 @@ export default function Dashboard() {
             {/* Left Watchlist Sidebar */}
             <div className="lg:col-span-1 space-y-4">
               <ThreeDCard className="shadow-sm">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-4 flex items-center gap-2 border-b border-slate-100 pb-2">
+                <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-4 flex items-center gap-2 border-b border-zinc-800 pb-2">
                     <Star className={`h-4 w-4 ${activeTheme.text} fill-current/10`} />
                     My Watchlist
                   </h3>
                   
-                  {watchlist.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-6 text-center leading-normal">
+                  {!user && authChecked ? (
+                    <div className="py-5 text-center space-y-3">
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        Sign in to save your favorite NSE/BSE tickers and sync your watchlist across sessions.
+                      </p>
+                      <Link
+                        href="/login"
+                        className={`inline-flex items-center gap-1.5 rounded-xl ${activeTheme.primary} ${activeTheme.hoverBg} text-white px-4 py-2 text-xs font-bold shadow-sm transition`}
+                      >
+                        <LogIn className="h-3.5 w-3.5" />
+                        Sign In to Save
+                      </Link>
+                    </div>
+                  ) : watchlist.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-6 text-center leading-normal">
                       Your watchlist is empty. Click the star next to any stock symbol to add it here.
                     </p>
                   ) : (
@@ -649,24 +761,24 @@ export default function Dashboard() {
                         const positive = item.change >= 0;
                         return (
                           <motion.div
-                            whileHover={{ x: 2, backgroundColor: "rgba(241, 245, 249, 0.6)" }}
+                            whileHover={{ x: 2, backgroundColor: "rgba(39, 39, 42, 0.7)" }}
                             key={item.symbol}
                             onClick={() => setSymbol(item.symbol)}
                             className={`flex items-center justify-between p-3 rounded-xl cursor-pointer border transition-colors ${
                               symbol === item.symbol
-                                ? "bg-slate-100 border-slate-350 text-slate-900 font-semibold"
-                                : "bg-slate-50/40 border-slate-100 hover:bg-slate-100/55 text-slate-650 hover:text-slate-800"
+                                ? "bg-zinc-900 border-amber-500/40 text-zinc-50 font-semibold"
+                                : "bg-zinc-950/60 border-zinc-800/80 hover:bg-zinc-900 text-zinc-300 hover:text-zinc-100"
                             }`}
                           >
                             <div className="space-y-0.5">
                               <p className="text-xs font-bold uppercase tracking-wide">{item.symbol}</p>
-                              <p className="text-[10px] text-slate-400 truncate max-w-[120px]">{item.name}</p>
+                              <p className="text-[10px] text-zinc-500 truncate max-w-[120px]">{item.name}</p>
                             </div>
                             <div className="text-right">
-                              <p className="text-xs font-mono font-bold text-slate-900">
+                              <p className="text-xs font-mono font-bold text-zinc-100">
                                 ₹{item.price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                               </p>
-                              <p className={`text-[10px] font-mono font-bold ${positive ? "text-emerald-600" : "text-rose-600"}`}>
+                              <p className={`text-[10px] font-mono font-bold ${positive ? "text-emerald-400" : "text-rose-400"}`}>
                                 {positive ? "+" : ""}{item.change_percent.toFixed(2)}%
                               </p>
                             </div>
@@ -691,23 +803,23 @@ export default function Dashboard() {
                     <LineChart className="h-3.5 w-3.5 animate-pulse" />
                     NSE · BSE · India F&O & Commodities
                   </p>
-                  <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-                    CROKED Stock Intelligence
+                  <h1 className="mt-1 text-3xl font-bold tracking-tight text-zinc-50 sm:text-4xl font-display">
+                    CROOKED Stock Intelligence
                   </h1>
-                  <p className="mt-2 text-slate-500 text-xs font-medium">
+                  <p className="mt-2 text-zinc-400 text-xs font-medium">
                     ML-powered trend analysis for Indian equities, indexes, and commodities. Probabilistic forecasts with
                     walk-forward validated accuracy — not financial advice.
                   </p>
                 </div>
                 {!marketOpen && (
-                  <div className="rounded-2xl border border-amber-250 bg-amber-50/45 p-4 text-amber-800 text-xs font-semibold flex items-start gap-3 shadow-xs">
+                  <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-200 text-xs font-semibold flex items-start gap-3 shadow-xs">
                     <span className="relative flex h-2 w-2 shrink-0 mt-1">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400"></span>
                     </span>
                     <div>
-                      <p className="font-black text-amber-950 leading-tight">Live Indian Markets are Closed</p>
-                      <p className="text-[10px] text-amber-800 mt-1 leading-normal font-medium">
+                      <p className="font-black text-amber-300 leading-tight">Live Indian Markets are Closed</p>
+                      <p className="text-[10px] text-amber-200/80 mt-1 leading-normal font-medium">
                         Trading hours are Monday - Friday, 9:15 AM - 3:30 PM IST. Prices shown represent the latest market close data.
                       </p>
                     </div>
@@ -717,13 +829,16 @@ export default function Dashboard() {
               </motion.header>
 
               {loading && (
-                <div className="flex items-center justify-center py-20">
-                  <RefreshCw className={`h-8 w-8 animate-spin ${activeTheme.text}`} />
-                </div>
+                <Loading3DScene
+                  variant="stage"
+                  symbol={symbol}
+                  title={`Loading ${symbol} Intelligence`}
+                  subtitle="Buffering real-time quotes, technical indicators, sentiment & macro layers…"
+                />
               )}
 
               {error && (
-                <div className="rounded-xl border border-rose-250 bg-rose-50 p-6 text-rose-700 font-bold text-xs shadow-sm">
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300 font-bold text-xs shadow-sm">
                   {error}
                 </div>
               )}
@@ -738,23 +853,23 @@ export default function Dashboard() {
                     className="space-y-8"
                   >
                     {/* Symbol Profile & 3D Gauge Section */}
-                    <section className="grid gap-6 md:grid-cols-3 border-t border-slate-200 pt-6 items-center">
+                    <section className="grid gap-6 md:grid-cols-3 border-t border-zinc-800 pt-6 items-center">
                       <div className="md:col-span-2 space-y-4">
                         <div className="flex items-center gap-2">
-                          <h2 className="text-2xl font-bold text-slate-900">{stockData.name}</h2>
+                          <h2 className="text-2xl font-bold text-zinc-50">{stockData.name}</h2>
                           <button
                             onClick={handleToggleWatchlist}
                             className={`p-1.5 rounded-lg border transition-all ${
                               isCurrentlyWatchlisted
                                 ? activeTheme.badge
-                                : "bg-white border-slate-200 text-slate-450 hover:text-slate-700 hover:bg-slate-50 shadow-sm"
+                                : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-amber-300 hover:bg-zinc-800 shadow-sm"
                             }`}
                             title={isCurrentlyWatchlisted ? "Remove from Watchlist" : "Add to Watchlist"}
                           >
                             <Star className={`h-4 w-4 ${isCurrentlyWatchlisted ? `fill-current ${activeTheme.text}` : ""}`} />
                           </button>
                         </div>
-                        <p className="text-slate-550 text-xs font-bold uppercase tracking-wide">
+                        <p className="text-zinc-400 text-xs font-bold uppercase tracking-wide">
                           {stockData.symbol} · {stockData.sector} · {stockData.exchange}
                         </p>
 
@@ -765,18 +880,18 @@ export default function Dashboard() {
                             transition={{ duration: 0.4 }}
                             className={`flex items-baseline gap-3 px-5 py-3 rounded-2xl border transition-all duration-700 ${
                               priceDirection === "up" 
-                                ? "bg-emerald-50 border-emerald-250 text-emerald-700 shadow-md shadow-emerald-500/5 scale-[1.015]" 
+                                ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-300 shadow-md shadow-emerald-500/10 scale-[1.015]" 
                                 : priceDirection === "down" 
-                                  ? "bg-rose-50 border-rose-250 text-rose-700 shadow-md shadow-rose-500/5 scale-[1.015]" 
-                                  : "bg-white border-slate-200 text-slate-900 shadow-sm"
+                                  ? "bg-rose-500/10 border-rose-500/40 text-rose-300 shadow-md shadow-rose-500/10 scale-[1.015]" 
+                                  : "bg-[#111115] border-zinc-800 text-zinc-50 shadow-sm"
                             }`}
                           >
-                            <IndianRupee className="h-5 w-5 text-slate-400" />
+                            <IndianRupee className="h-5 w-5 text-amber-400" />
                             <span className="text-3xl font-mono font-black tracking-tight">
                               {currentTickedPrice.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                             </span>
                             <span
-                              className={`text-sm font-bold font-mono ${isTickedPositive ? "text-emerald-600" : "text-rose-600"}`}
+                              className={`text-sm font-bold font-mono ${isTickedPositive ? "text-emerald-400" : "text-rose-400"}`}
                             >
                               {isTickedPositive ? "+" : ""}
                               {tickedChange.toFixed(2)} ({tickedChangePct.toFixed(2)}%)
@@ -788,7 +903,7 @@ export default function Dashboard() {
                       {/* 3D Gauge Card */}
                       <div className="md:col-span-1 h-full flex items-center">
                         <ThreeDCard className="shadow-sm w-full">
-                          <div className="bg-white rounded-2xl border border-slate-200">
+                          <div className="bg-[#111115] rounded-2xl border border-zinc-800">
                             <ThreeDMarketGauge
                               predictedDirection={prediction?.predicted_direction ?? null}
                               confidence={prediction?.direction_confidence ?? null}
@@ -800,7 +915,7 @@ export default function Dashboard() {
                     </section>
 
                     {/* Actions & Model Selector Bar */}
-                    <div className="flex flex-wrap items-center gap-4 justify-between border-b border-slate-200 pb-4">
+                    <div className="flex flex-wrap items-center gap-4 justify-between border-b border-zinc-800 pb-4">
                       {/* Period selection */}
                       <div className="flex items-center gap-2">
                         {periodOptions.map((p) => (
@@ -811,7 +926,7 @@ export default function Dashboard() {
                             className={`rounded-lg px-3.5 py-2 text-xs font-semibold border transition ${
                               period === p.value
                                 ? `text-white shadow-sm border-transparent ${activeTheme.primary}`
-                                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                                : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
                             }`}
                           >
                             {p.label}
@@ -821,7 +936,7 @@ export default function Dashboard() {
 
                       {/* Model selection & Refresh */}
                       <div className="flex items-center gap-3">
-                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/60">
+                        <div className="flex items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
                           {MODELS.map((m) => (
                             <button
                               key={m.value}
@@ -829,8 +944,8 @@ export default function Dashboard() {
                               onClick={() => setModel(m.value)}
                               className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg border transition ${
                                 model === m.value
-                                  ? `bg-white border-slate-200 shadow-sm ${activeTheme.text}`
-                                  : "border-transparent text-slate-450 hover:text-slate-700"
+                                  ? `bg-zinc-800 border-zinc-700 shadow-sm ${activeTheme.text}`
+                                  : "border-transparent text-zinc-400 hover:text-zinc-100"
                               }`}
                             >
                               {m.value}
@@ -845,9 +960,9 @@ export default function Dashboard() {
                              loadData();
                              loadPrediction();
                            }}
-                           className="flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-655 hover:bg-slate-50 transition shadow-sm"
+                           className="flex items-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 transition shadow-sm"
                         >
-                          <RefreshCw className="h-3.5 w-3.5 text-slate-450" />
+                          <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
                         </motion.button>
                       </div>
                     </div>
@@ -856,10 +971,10 @@ export default function Dashboard() {
                     <div className="space-y-6">
                       {/* 3D Price Chart Card */}
                       <ThreeDCard className="shadow-sm">
-                        <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-                          <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+                        <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6 space-y-4">
+                          <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
                             <Activity className={`h-4 w-4 ${activeTheme.text}`} />
-                            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Price & Moving Averages</h3>
+                            <h3 className="text-xs font-bold text-zinc-200 uppercase tracking-wider">Price & Moving Averages</h3>
                           </div>
                           <PriceChart data={liveData} symbol={symbol} period={period} />
                         </div>
@@ -868,15 +983,15 @@ export default function Dashboard() {
                       {/* 3D Indicator Charts Grid */}
                       <div className="grid gap-6 lg:grid-cols-2">
                         <ThreeDCard className="shadow-sm">
-                          <div className="rounded-2xl border border-slate-200 bg-white p-6">
-                            <h3 className="mb-2 text-xs font-bold text-slate-500 uppercase tracking-wider">RSI (14)</h3>
+                          <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6">
+                            <h3 className="mb-2 text-xs font-bold text-zinc-400 uppercase tracking-wider">RSI (14)</h3>
                             <IndicatorChart data={liveData} type="rsi" symbol={symbol} period={period} />
                           </div>
                         </ThreeDCard>
                         
                         <ThreeDCard className="shadow-sm">
-                          <div className="rounded-2xl border border-slate-205 bg-white p-6">
-                            <h3 className="mb-2 text-xs font-bold text-slate-500 uppercase tracking-wider">MACD</h3>
+                          <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6">
+                            <h3 className="mb-2 text-xs font-bold text-zinc-400 uppercase tracking-wider">MACD</h3>
                             <IndicatorChart data={liveData} type="macd" symbol={symbol} period={period} />
                           </div>
                         </ThreeDCard>
@@ -901,22 +1016,22 @@ export default function Dashboard() {
 
                         return (
                           <ThreeDCard className="shadow-sm">
-                            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                            <div className="bg-[#111115] rounded-2xl border border-zinc-800 p-6 space-y-4">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
                                 <div>
-                                  <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                                  <h3 className="text-sm font-extrabold text-zinc-100 uppercase tracking-wider flex items-center gap-2">
                                     <span className="relative flex h-2 w-2">
-                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-450 opacity-75"></span>
+                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                                       <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                                     </span>
                                     Live Option Chain (Live Chains)
                                   </h3>
-                                  <p className="text-[10px] text-slate-400 font-bold mt-1 uppercase">
+                                  <p className="text-[10px] text-zinc-400 font-bold mt-1 uppercase">
                                     Underlying: {symbol} · Spot: ₹{spot.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                                   </p>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-black text-amber-700 uppercase tracking-wide">
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[10px] font-black text-amber-300 uppercase tracking-wide">
                                     <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
                                     Simulated Data
                                   </span>
@@ -924,11 +1039,11 @@ export default function Dashboard() {
                                 
                                 {/* Expiration selection */}
                                 <div className="flex items-center gap-2">
-                                  <span className="text-[10px] font-black uppercase text-slate-455 tracking-wider">EXPIRY DATE</span>
+                                  <span className="text-[10px] font-black uppercase text-zinc-400 tracking-wider">EXPIRY DATE</span>
                                   <select
                                     value={selectedExpiration}
                                     onChange={(e) => setSelectedExpiration(e.target.value)}
-                                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-cyan-500"
+                                    className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs font-bold text-zinc-200 outline-none focus:border-amber-500"
                                   >
                                     {EXPIRATIONS.map((exp) => (
                                       <option key={exp} value={exp}>{exp}</option>
@@ -940,18 +1055,18 @@ export default function Dashboard() {
                               <div className="overflow-x-auto">
                                 <table className="w-full text-center text-xs border-collapse">
                                   <thead>
-                                    <tr className="bg-slate-50 text-[10px] font-black uppercase text-slate-455 tracking-wider border-b border-slate-200">
-                                      <th colSpan={4} className="py-2.5 border-r border-slate-200 text-emerald-600 bg-emerald-50/20">CALLS</th>
-                                      <th className="py-2.5 px-4 font-black text-slate-600 bg-slate-100">STRIKE</th>
-                                      <th colSpan={4} className="py-2.5 border-l border-slate-200 text-rose-600 bg-rose-50/20">PUTS</th>
+                                    <tr className="bg-zinc-950 text-[10px] font-black uppercase text-zinc-400 tracking-wider border-b border-zinc-800">
+                                      <th colSpan={4} className="py-2.5 border-r border-zinc-800 text-emerald-400 bg-emerald-500/5">CALLS</th>
+                                      <th className="py-2.5 px-4 font-black text-amber-300 bg-zinc-900">STRIKE</th>
+                                      <th colSpan={4} className="py-2.5 border-l border-zinc-800 text-rose-400 bg-rose-500/5">PUTS</th>
                                     </tr>
-                                    <tr className="bg-slate-50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-200">
+                                    <tr className="bg-zinc-950/60 text-[9px] font-black uppercase text-zinc-500 border-b border-zinc-800">
                                       <th className="py-2 px-1">OI (Lakhs)</th>
                                       <th className="py-2 px-1">Volume</th>
                                       <th className="py-2 px-1">LTP (₹)</th>
-                                      <th className="py-2 px-1 border-r border-slate-200">Net Chg %</th>
-                                      <th className="py-2 px-4 font-black text-slate-655 bg-slate-100">STRIKE PRICE</th>
-                                      <th className="py-2 px-1 border-l border-slate-200">Net Chg %</th>
+                                      <th className="py-2 px-1 border-r border-zinc-800">Net Chg %</th>
+                                      <th className="py-2 px-4 font-black text-zinc-300 bg-zinc-900">STRIKE PRICE</th>
+                                      <th className="py-2 px-1 border-l border-zinc-800">Net Chg %</th>
                                       <th className="py-2 px-1">LTP (₹)</th>
                                       <th className="py-2 px-1">Volume</th>
                                       <th className="py-2 px-1">OI (Lakhs)</th>
@@ -974,28 +1089,28 @@ export default function Dashboard() {
                                       const isATM = Math.abs(strike - atmStrike) < 0.1;
                                       
                                       return (
-                                        <tr key={strike} className="border-b border-slate-150 hover:bg-slate-50/50 transition">
-                                          <td className={`py-2 px-1 font-mono text-slate-550 ${isCallITM ? "bg-emerald-50/10" : ""}`}>{callOI.toLocaleString("en-IN")} L</td>
-                                          <td className={`py-2 px-1 font-mono text-slate-550 ${isCallITM ? "bg-emerald-50/10" : ""}`}>{callVol.toLocaleString("en-IN")}</td>
-                                          <td className={`py-2 px-1 font-mono font-bold text-slate-800 ${isCallITM ? "bg-emerald-50/20" : ""}`}>
+                                        <tr key={strike} className="border-b border-zinc-800/70 hover:bg-zinc-900/60 transition">
+                                          <td className={`py-2 px-1 font-mono text-zinc-400 ${isCallITM ? "bg-emerald-500/5" : ""}`}>{callOI.toLocaleString("en-IN")} L</td>
+                                          <td className={`py-2 px-1 font-mono text-zinc-400 ${isCallITM ? "bg-emerald-500/5" : ""}`}>{callVol.toLocaleString("en-IN")}</td>
+                                          <td className={`py-2 px-1 font-mono font-bold text-zinc-100 ${isCallITM ? "bg-emerald-500/10" : ""}`}>
                                             ₹{callLtp.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                                           </td>
-                                          <td className={`py-2 px-1 font-mono font-black border-r border-slate-250 ${isCallITM ? "bg-emerald-50/10" : ""} ${callChg >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                                          <td className={`py-2 px-1 font-mono font-black border-r border-zinc-800 ${isCallITM ? "bg-emerald-500/5" : ""} ${callChg >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                             {callChg >= 0 ? "+" : ""}{callChg}%
                                           </td>
                                           
-                                          <td className={`py-2 px-4 font-mono font-extrabold text-slate-900 bg-slate-100/80 ${isATM ? "ring-2 ring-cyan-500 rounded-md shadow-xs z-10 relative" : ""}`}>
+                                          <td className={`py-2 px-4 font-mono font-extrabold text-zinc-50 bg-zinc-900/90 ${isATM ? "ring-2 ring-amber-500 rounded-md shadow-xs z-10 relative" : ""}`}>
                                             {strike.toLocaleString("en-IN")}
                                           </td>
                                           
-                                          <td className={`py-2 px-1 font-mono font-black border-l border-slate-250 ${isPutITM ? "bg-rose-50/10" : ""} ${putChg >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                                          <td className={`py-2 px-1 font-mono font-black border-l border-zinc-800 ${isPutITM ? "bg-rose-500/5" : ""} ${putChg >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                             {putChg >= 0 ? "+" : ""}{putChg}%
                                           </td>
-                                          <td className={`py-2 px-1 font-mono font-bold text-slate-800 ${isPutITM ? "bg-rose-50/20" : ""}`}>
+                                          <td className={`py-2 px-1 font-mono font-bold text-zinc-100 ${isPutITM ? "bg-rose-500/10" : ""}`}>
                                             ₹{putLtp.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                                           </td>
-                                          <td className={`py-2 px-1 font-mono text-slate-550 ${isPutITM ? "bg-rose-50/10" : ""}`}>{putVol.toLocaleString("en-IN")}</td>
-                                          <td className={`py-2 px-1 font-mono text-slate-550 ${isPutITM ? "bg-rose-50/10" : ""}`}>{putOI.toLocaleString("en-IN")} L</td>
+                                          <td className={`py-2 px-1 font-mono text-zinc-400 ${isPutITM ? "bg-rose-500/5" : ""}`}>{putVol.toLocaleString("en-IN")}</td>
+                                          <td className={`py-2 px-1 font-mono text-zinc-400 ${isPutITM ? "bg-rose-500/5" : ""}`}>{putOI.toLocaleString("en-IN")} L</td>
                                         </tr>
                                       );
                                     })}
@@ -1018,36 +1133,36 @@ export default function Dashboard() {
                         const sentiment = latestPoint?.headline_sentiment ?? 0;
 
                         let smaStatus = "Neutral";
-                        let smaColor = "text-slate-500";
-                        let smaBarBg = "bg-slate-200";
+                        let smaColor = "text-zinc-400";
+                        let smaBarBg = "bg-zinc-700";
                         let smaStrength = 50;
                         if (sma20 && sma50) {
                           if (sma20 > sma50) {
                             smaStatus = "Bullish Cross";
-                            smaColor = "text-emerald-600";
-                            smaBarBg = "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]";
+                            smaColor = "text-emerald-400";
+                            smaBarBg = "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]";
                             smaStrength = 75;
                           } else {
                             smaStatus = "Bearish Cross";
-                            smaColor = "text-rose-600";
-                            smaBarBg = "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.3)]";
+                            smaColor = "text-rose-400";
+                            smaBarBg = "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.4)]";
                             smaStrength = 25;
                           }
                         }
 
                         let rsiStatus = "Neutral";
-                        let rsiColor = "text-slate-500";
-                        let rsiBarBg = "bg-slate-200";
+                        let rsiColor = "text-zinc-400";
+                        let rsiBarBg = "bg-zinc-700";
                         let rsiStrength = 50;
                         if (rsiVal < 30) {
                           rsiStatus = "Oversold (Buy)";
-                          rsiColor = "text-emerald-600";
-                          rsiBarBg = "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]";
+                          rsiColor = "text-emerald-400";
+                          rsiBarBg = "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]";
                           rsiStrength = 85;
                         } else if (rsiVal > 70) {
                           rsiStatus = "Overbought (Sell)";
-                          rsiColor = "text-rose-600";
-                          rsiBarBg = "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.3)]";
+                          rsiColor = "text-rose-400";
+                          rsiBarBg = "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.4)]";
                           rsiStrength = 15;
                         } else {
                           rsiStatus = `Neutral (${rsiVal.toFixed(0)})`;
@@ -1055,29 +1170,29 @@ export default function Dashboard() {
                         }
 
                         let macdStatus = "Bearish";
-                        let macdColor = "text-rose-600";
-                        let macdBarBg = "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.3)]";
+                        let macdColor = "text-rose-400";
+                        let macdBarBg = "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.4)]";
                         let macdStrength = 30;
                         if (macdVal > macdSignal) {
                           macdStatus = "Bullish Crossover";
-                          macdColor = "text-emerald-600";
-                          macdBarBg = "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]";
+                          macdColor = "text-emerald-400";
+                          macdBarBg = "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]";
                           macdStrength = 70;
                         }
 
                         let sentStatus = "Neutral";
-                        let sentColor = "text-slate-500";
-                        let sentBarBg = "bg-slate-200";
+                        let sentColor = "text-zinc-400";
+                        let sentBarBg = "bg-zinc-700";
                         let sentStrength = 50;
                         if (sentiment > 0.05) {
                           sentStatus = "Bullish Sentiment";
-                          sentColor = "text-emerald-600";
-                          sentBarBg = "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]";
+                          sentColor = "text-emerald-400";
+                          sentBarBg = "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]";
                           sentStrength = 75;
                         } else if (sentiment < -0.05) {
                           sentStatus = "Bearish Sentiment";
-                          sentColor = "text-rose-600";
-                          sentBarBg = "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.3)]";
+                          sentColor = "text-rose-400";
+                          sentBarBg = "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.4)]";
                           sentStrength = 25;
                         }
 
@@ -1096,19 +1211,19 @@ export default function Dashboard() {
 
                         const signalScore = totalSignals > 0 ? (bullishSignals / totalSignals) * 100 : 50;
                         let consensusLabel = "NEUTRAL";
-                        let consensusColor = "text-slate-600 border-slate-200 bg-slate-50";
+                        let consensusColor = "text-zinc-300 border-zinc-700 bg-zinc-900";
                         if (signalScore >= 75) {
                           consensusLabel = "STRONG BUY";
-                          consensusColor = "text-emerald-700 border-emerald-200 bg-emerald-50 shadow-[0_0_12px_rgba(16,185,129,0.15)]";
+                          consensusColor = "text-emerald-300 border-emerald-500/40 bg-emerald-500/15 shadow-[0_0_12px_rgba(16,185,129,0.2)]";
                         } else if (signalScore >= 50) {
                           consensusLabel = "BUY";
-                          consensusColor = "text-emerald-600 border-emerald-100 bg-emerald-50/50";
+                          consensusColor = "text-emerald-300 border-emerald-500/30 bg-emerald-500/10";
                         } else if (signalScore <= 25) {
                           consensusLabel = "STRONG SELL";
-                          consensusColor = "text-rose-700 border-rose-200 bg-rose-50 shadow-[0_0_12px_rgba(244,63,94,0.15)]";
+                          consensusColor = "text-rose-300 border-rose-500/40 bg-rose-500/15 shadow-[0_0_12px_rgba(244,63,94,0.2)]";
                         } else if (signalScore <= 45) {
                           consensusLabel = "SELL";
-                          consensusColor = "text-rose-600 border-rose-100 bg-rose-50/50";
+                          consensusColor = "text-rose-300 border-rose-500/30 bg-rose-500/10";
                         }
 
                         return (
@@ -1122,10 +1237,10 @@ export default function Dashboard() {
                             </div>
                             <div className="lg:col-span-1">
                               <ThreeDCard className="shadow-sm h-full">
-                                <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 h-full flex flex-col justify-between">
+                                <div className="bg-[#111115] rounded-2xl border border-zinc-800 p-6 space-y-6 h-full flex flex-col justify-between">
                                   <div className="space-y-4">
-                                    <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                                      <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Technical Scorecard</h3>
+                                    <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+                                      <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-wider">Technical Scorecard</h3>
                                       <span className={`px-2.5 py-1 rounded text-[10px] font-black tracking-wider border ${consensusColor}`}>
                                         {consensusLabel}
                                       </span>
@@ -1133,11 +1248,11 @@ export default function Dashboard() {
 
                                     {/* Score meter bar */}
                                     <div className="space-y-1">
-                                      <div className="flex justify-between text-[10px] font-bold text-slate-400">
+                                      <div className="flex justify-between text-[10px] font-bold text-zinc-400">
                                         <span>SIGNAL SCORE</span>
                                         <span>{signalScore}% BULLISH</span>
                                       </div>
-                                      <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                                      <div className="h-2 w-full bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
                                         <div 
                                           className={`h-full rounded-full transition-all duration-1000 ${
                                             signalScore >= 50 ? "bg-emerald-500" : "bg-rose-500"
@@ -1152,10 +1267,10 @@ export default function Dashboard() {
                                       {/* Moving Averages */}
                                       <div className="space-y-1">
                                         <div className="flex justify-between text-xs font-bold">
-                                          <span className="text-slate-550">EMA 20 / EMA 50</span>
+                                          <span className="text-zinc-400">EMA 20 / EMA 50</span>
                                           <span className={smaColor}>{smaStatus}</span>
                                         </div>
-                                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                                        <div className="h-1.5 w-full bg-zinc-900 rounded-full overflow-hidden">
                                           <div className={`h-full rounded-full transition-all duration-1000 ${smaBarBg}`} style={{ width: `${smaStrength}%` }} />
                                         </div>
                                       </div>
@@ -1163,10 +1278,10 @@ export default function Dashboard() {
                                       {/* RSI */}
                                       <div className="space-y-1">
                                         <div className="flex justify-between text-xs font-bold">
-                                          <span className="text-slate-550">RSI Indicator</span>
+                                          <span className="text-zinc-400">RSI Indicator</span>
                                           <span className={rsiColor}>{rsiStatus}</span>
                                         </div>
-                                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                                        <div className="h-1.5 w-full bg-zinc-900 rounded-full overflow-hidden">
                                           <div className={`h-full rounded-full transition-all duration-1000 ${rsiBarBg}`} style={{ width: `${rsiStrength}%` }} />
                                         </div>
                                       </div>
@@ -1174,10 +1289,10 @@ export default function Dashboard() {
                                       {/* MACD Crossover */}
                                       <div className="space-y-1">
                                         <div className="flex justify-between text-xs font-bold">
-                                          <span className="text-slate-550">MACD Crossover</span>
+                                          <span className="text-zinc-400">MACD Crossover</span>
                                           <span className={macdColor}>{macdStatus}</span>
                                         </div>
-                                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                                        <div className="h-1.5 w-full bg-zinc-900 rounded-full overflow-hidden">
                                           <div className={`h-full rounded-full transition-all duration-1000 ${macdBarBg}`} style={{ width: `${macdStrength}%` }} />
                                         </div>
                                       </div>
@@ -1185,17 +1300,17 @@ export default function Dashboard() {
                                       {/* Sentiment score */}
                                       <div className="space-y-1">
                                         <div className="flex justify-between text-xs font-bold">
-                                          <span className="text-slate-550">News Sentiment</span>
+                                          <span className="text-zinc-400">News Sentiment</span>
                                           <span className={sentColor}>{sentStatus}</span>
                                         </div>
-                                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                                        <div className="h-1.5 w-full bg-zinc-900 rounded-full overflow-hidden">
                                           <div className={`h-full rounded-full transition-all duration-1000 ${sentBarBg}`} style={{ width: `${sentStrength}%` }} />
                                         </div>
                                       </div>
                                     </div>
                                   </div>
 
-                                  <div className="text-[10px] text-slate-400 font-bold border-t border-slate-100 pt-3 flex justify-between items-center">
+                                  <div className="text-[10px] text-zinc-500 font-bold border-t border-zinc-800 pt-3 flex justify-between items-center">
                                     <span>BULLISH: {bullishSignals} / {totalSignals}</span>
                                     <span>BEARISH: {bearishSignals} / {totalSignals}</span>
                                   </div>
@@ -1212,15 +1327,15 @@ export default function Dashboard() {
                         const latestDataPoint = stockData && stockData.data.length > 0 ? (stockData.data[stockData.data.length - 1] as any) : null;
                         return (
                           <ThreeDCard className="shadow-sm">
-                            <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                            <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6 space-y-6">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
                                 <div className="flex items-center gap-2">
                                   <div className={`h-2.5 w-2.5 rounded-full animate-pulse ${activeTheme.primary}`} />
-                                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Multi-Layer Market Intelligence</h3>
+                                  <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-wider">Multi-Layer Market Intelligence</h3>
                                 </div>
                                 
                                 {/* Sub-tabs */}
-                                <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/60">
+                                <div className="flex flex-wrap gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
                                   {([
                                     { id: "news", label: "News & Sentiment" },
                                     { id: "institutional", label: "FII/DII Flows" },
@@ -1232,8 +1347,8 @@ export default function Dashboard() {
                                       onClick={() => setSubTab(tab.id)}
                                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${
                                         subTab === tab.id
-                                          ? `bg-white border-slate-200 shadow-sm ${activeTheme.text}`
-                                          : "border-transparent text-slate-500 hover:text-slate-855"
+                                          ? `bg-zinc-800 border-zinc-700 shadow-sm ${activeTheme.text}`
+                                          : "border-transparent text-zinc-400 hover:text-zinc-100"
                                       }`}
                                     >
                                       {tab.label}
@@ -1257,30 +1372,30 @@ export default function Dashboard() {
                                     <div className="space-y-4">
                                       {/* Sentiment Stats Row */}
                                       <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
-                                        <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 text-center shadow-inner">
-                                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Headline Sentiment</p>
+                                        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 text-center shadow-inner">
+                                          <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Headline Sentiment</p>
                                           <p className={`text-xl font-bold mt-1 ${
                                             latestDataPoint?.headline_sentiment > 0.05 
-                                              ? "text-emerald-600" 
+                                              ? "text-emerald-400" 
                                               : latestDataPoint?.headline_sentiment < -0.05 
-                                                ? "text-rose-600" 
-                                                : "text-slate-655"
+                                                ? "text-rose-400" 
+                                                : "text-zinc-300"
                                           }`}>
                                             {latestDataPoint?.headline_sentiment > 0.05 ? "Bullish" : (latestDataPoint?.headline_sentiment < -0.05 ? "Bearish" : "Neutral")}
-                                            <span className="text-xs font-normal ml-1.5 font-mono text-slate-400">
+                                            <span className="text-xs font-normal ml-1.5 font-mono text-zinc-500">
                                               ({latestDataPoint?.headline_sentiment?.toFixed(2)})
                                             </span>
                                           </p>
                                         </div>
-                                        <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 text-center shadow-inner">
-                                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Positive Ratio</p>
-                                          <p className="text-2xl font-bold text-slate-900 mt-1 font-mono">
+                                        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 text-center shadow-inner">
+                                          <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Positive Ratio</p>
+                                          <p className="text-2xl font-bold text-zinc-100 mt-1 font-mono">
                                             {latestDataPoint?.positive_ratio != null ? `${(latestDataPoint.positive_ratio * 100).toFixed(0)}%` : "0%"}
                                           </p>
                                         </div>
-                                        <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 text-center shadow-inner">
-                                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Daily News Count</p>
-                                          <p className="text-2xl font-bold text-slate-900 mt-1 font-mono">
+                                        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 text-center shadow-inner">
+                                          <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Daily News Count</p>
+                                          <p className="text-2xl font-bold text-zinc-100 mt-1 font-mono">
                                             {latestDataPoint?.news_count ?? 0}
                                           </p>
                                         </div>
@@ -1288,27 +1403,27 @@ export default function Dashboard() {
 
                                       {/* Headlines List */}
                                       <div className="space-y-3 mt-4">
-                                        <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                                        <h4 className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-2">
                                           <Newspaper className={`h-3.5 w-3.5 ${activeTheme.text}`} />
                                           Market Headlines
                                         </h4>
                                         {stockData.news && stockData.news.length > 0 ? (
                                           <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                                             {stockData.news.map((item, idx) => (
-                                              <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 bg-slate-50/40 border border-slate-150 rounded-xl gap-2 hover:bg-slate-50 transition shadow-inner">
+                                              <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 bg-zinc-950/60 border border-zinc-800 rounded-xl gap-2 hover:bg-zinc-900 transition shadow-inner">
                                                 <div className="space-y-1">
-                                                  <a href={item.link} target="_blank" rel="noopener noreferrer" className={`text-xs font-semibold text-slate-800 transition line-clamp-1 ${
+                                                  <a href={item.link} target="_blank" rel="noopener noreferrer" className={`text-xs font-semibold text-zinc-200 transition line-clamp-1 ${
                                                     accentColor === "cyan" 
-                                                      ? "hover:text-amber-600" 
+                                                      ? "hover:text-amber-300" 
                                                       : accentColor === "emerald" 
-                                                        ? "hover:text-emerald-600" 
+                                                        ? "hover:text-emerald-300" 
                                                         : accentColor === "indigo" 
-                                                          ? "hover:text-orange-600" 
-                                                          : "hover:text-rose-600"
+                                                          ? "hover:text-orange-300" 
+                                                          : "hover:text-rose-300"
                                                   }`}>
                                                     {item.headline}
                                                   </a>
-                                                  <div className="flex items-center gap-2 text-[10px] text-slate-400 font-medium">
+                                                  <div className="flex items-center gap-2 text-[10px] text-zinc-500 font-medium">
                                                     <span>{item.publisher}</span>
                                                     <span>·</span>
                                                     <span>{item.date}</span>
@@ -1316,10 +1431,10 @@ export default function Dashboard() {
                                                 </div>
                                                 <span className={`self-start sm:self-center px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
                                                   item.sentiment === "positive" 
-                                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200" 
+                                                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" 
                                                     : item.sentiment === "negative" 
-                                                      ? "bg-rose-50 text-rose-700 border-rose-200" 
-                                                      : "bg-slate-100 text-slate-500 border-slate-200"
+                                                      ? "bg-rose-500/15 text-rose-300 border-rose-500/30" 
+                                                      : "bg-zinc-900 text-zinc-400 border-zinc-800"
                                                 }`}>
                                                   {item.sentiment}
                                                 </span>
@@ -1327,7 +1442,7 @@ export default function Dashboard() {
                                             ))}
                                           </div>
                                         ) : (
-                                          <p className="text-xs text-slate-400 italic py-4">No recent headlines found.</p>
+                                          <p className="text-xs text-zinc-500 italic py-4">No recent headlines found.</p>
                                         )}
                                       </div>
                                     </div>
@@ -1337,47 +1452,47 @@ export default function Dashboard() {
                                     <div className="space-y-4 animate-fade-in">
                                       {/* FII DII Stats */}
                                       <div className="grid gap-4 grid-cols-2 md:grid-cols-5">
-                                        <div className="bg-slate-50 border border-slate-150 rounded-xl p-3 text-center shadow-inner">
-                                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">FII BUY</p>
-                                          <p className="text-sm font-mono font-bold text-slate-800 mt-1">
+                                        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 text-center shadow-inner">
+                                          <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">FII BUY</p>
+                                          <p className="text-sm font-mono font-bold text-zinc-100 mt-1">
                                             ₹{latestDataPoint?.fii_buy?.toLocaleString("en-IN")} Cr
                                           </p>
                                         </div>
-                                        <div className="bg-slate-50 border border-slate-150 rounded-xl p-3 text-center shadow-inner">
-                                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">FII SELL</p>
-                                          <p className="text-sm font-mono font-bold text-slate-800 mt-1">
+                                        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 text-center shadow-inner">
+                                          <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">FII SELL</p>
+                                          <p className="text-sm font-mono font-bold text-zinc-100 mt-1">
                                             ₹{latestDataPoint?.fii_sell?.toLocaleString("en-IN")} Cr
                                           </p>
                                         </div>
-                                        <div className="bg-slate-50 border border-slate-150 rounded-xl p-3 text-center shadow-inner">
-                                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">DII BUY</p>
-                                          <p className="text-sm font-mono font-bold text-slate-800 mt-1">
+                                        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 text-center shadow-inner">
+                                          <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">DII BUY</p>
+                                          <p className="text-sm font-mono font-bold text-zinc-100 mt-1">
                                             ₹{latestDataPoint?.dii_buy?.toLocaleString("en-IN")} Cr
                                           </p>
                                         </div>
-                                        <div className="bg-slate-50 border border-slate-150 rounded-xl p-3 text-center shadow-inner">
-                                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">DII SELL</p>
-                                          <p className="text-sm font-mono font-bold text-slate-800 mt-1">
+                                        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 text-center shadow-inner">
+                                          <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">DII SELL</p>
+                                          <p className="text-sm font-mono font-bold text-zinc-100 mt-1">
                                             ₹{latestDataPoint?.dii_sell?.toLocaleString("en-IN")} Cr
                                           </p>
                                         </div>
-                                        <div className="bg-slate-50 border border-slate-150 rounded-xl p-3 text-center col-span-2 md:col-span-1 shadow-inner">
-                                          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider flex items-center justify-center gap-1">
+                                        <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3 text-center col-span-2 md:col-span-1 shadow-inner">
+                                          <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider flex items-center justify-center gap-1">
                                             <Coins className={`h-3 w-3 ${activeTheme.text}`} />
                                             NET FLOW
                                           </p>
-                                          <p className={`text-sm font-mono font-bold mt-1 ${latestDataPoint?.net_flow >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                                          <p className={`text-sm font-mono font-bold mt-1 ${latestDataPoint?.net_flow >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                             {latestDataPoint?.net_flow >= 0 ? "+" : ""}
                                             ₹{latestDataPoint?.net_flow?.toLocaleString("en-IN")} Cr
                                           </p>
                                         </div>
                                       </div>
                                       <div className="flex items-center gap-2 mt-2">
-                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-black text-amber-700 uppercase tracking-wide">
+                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[10px] font-black text-amber-300 uppercase tracking-wide">
                                           <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
                                           Simulated Data
                                         </span>
-                                        <p className="text-[10px] text-slate-400 italic">
+                                        <p className="text-[10px] text-zinc-500 italic">
                                           FII/DII flows are statistically modelled (not real NSDL/SEBI data). For educational purposes only.
                                         </p>
                                       </div>
@@ -1386,93 +1501,93 @@ export default function Dashboard() {
 
                                   {subTab === "macro" && (
                                     <div className="grid gap-4 grid-cols-2 sm:grid-cols-4 animate-fade-in">
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">USD-INR Rate</p>
-                                        <p className="text-lg font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">USD-INR Rate</p>
+                                        <p className="text-lg font-mono font-bold text-zinc-100 mt-1">
                                           ₹{latestDataPoint?.usdinr?.toFixed(2)}
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1 flex items-center gap-1">
-                                          <Globe className="h-3 w-3 text-slate-400" /> Currency volatility
+                                        <p className="text-[10px] text-zinc-500 mt-1 flex items-center gap-1">
+                                          <Globe className="h-3 w-3 text-amber-400" /> Currency volatility
                                         </p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Crude Oil Price</p>
-                                        <p className="text-lg font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Crude Oil Price</p>
+                                        <p className="text-lg font-mono font-bold text-zinc-100 mt-1">
                                           ${latestDataPoint?.crude_oil?.toFixed(2)}
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Per barrel (WTI Crude)</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Per barrel (WTI Crude)</p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Gold Price (Ounce)</p>
-                                        <p className="text-lg font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Gold Price (Ounce)</p>
+                                        <p className="text-lg font-mono font-bold text-amber-300 mt-1">
                                           ${latestDataPoint?.gold?.toFixed(2)}
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Global safe-haven asset</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Global safe-haven asset</p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">US 10-Yr Yield</p>
-                                        <p className="text-lg font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">US 10-Yr Yield</p>
+                                        <p className="text-lg font-mono font-bold text-zinc-100 mt-1">
                                           {latestDataPoint?.us10y?.toFixed(2)}%
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Global yield baseline</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Global yield baseline</p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">RBI Repo Rate</p>
-                                        <p className="text-lg font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">RBI Repo Rate</p>
+                                        <p className="text-lg font-mono font-bold text-zinc-100 mt-1">
                                           {latestDataPoint?.repo_rate?.toFixed(2)}%
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Indian benchmark rate</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Indian benchmark rate</p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">CPI Inflation</p>
-                                        <p className="text-lg font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">CPI Inflation</p>
+                                        <p className="text-lg font-mono font-bold text-zinc-100 mt-1">
                                           {latestDataPoint?.cpi?.toFixed(2)}%
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Indian inflation (CPI)</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Indian inflation (CPI)</p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 col-span-2 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">India GDP Growth</p>
-                                        <p className="text-lg font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 col-span-2 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">India GDP Growth</p>
+                                        <p className="text-lg font-mono font-bold text-emerald-400 mt-1">
                                           +{latestDataPoint?.gdp?.toFixed(2)}%
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Quarterly growth projection</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Quarterly growth projection</p>
                                       </div>
                                     </div>
                                   )}
 
                                   {subTab === "delivery" && (
                                     <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-4 animate-fade-in">
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Delivery Percentage</p>
-                                        <p className="text-xl font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Delivery Percentage</p>
+                                        <p className="text-xl font-mono font-bold text-zinc-100 mt-1">
                                           {latestDataPoint?.delivery_pct != null ? `${(latestDataPoint.delivery_pct * 100).toFixed(1)}%` : "N/A"}
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Delivery proportion of total volume.</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Delivery proportion of total volume.</p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Daily Trades Count</p>
-                                        <p className="text-xl font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">Daily Trades Count</p>
+                                        <p className="text-xl font-mono font-bold text-zinc-100 mt-1">
                                           {latestDataPoint?.trades?.toLocaleString("en-IN") ?? "N/A"}
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Total transaction count executed.</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Total transaction count executed.</p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">VWAP (20-day)</p>
-                                        <p className="text-xl font-mono font-bold text-slate-900 mt-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">VWAP (20-day)</p>
+                                        <p className="text-xl font-mono font-bold text-zinc-100 mt-1">
                                           ₹{latestDataPoint?.vwap?.toLocaleString("en-IN", { maximumFractionDigits: 2 }) ?? "N/A"}
                                         </p>
-                                        <p className="text-[10px] text-slate-450 mt-1">Volume Weighted Average Price.</p>
+                                        <p className="text-[10px] text-zinc-500 mt-1">Volume Weighted Average Price.</p>
                                       </div>
-                                      <div className="bg-slate-50 border border-slate-150 rounded-xl p-4 shadow-inner">
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider flex items-center gap-1">
+                                      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-4 shadow-inner">
+                                        <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider flex items-center gap-1">
                                           <Percent className={`h-3.5 w-3.5 ${activeTheme.text}`} />
                                           Corporate Action
                                         </p>
-                                        <p className={`text-xl font-bold mt-1 ${latestDataPoint?.is_corporate_action ? activeTheme.text : "text-slate-450"}`}>
+                                        <p className={`text-xl font-bold mt-1 ${latestDataPoint?.is_corporate_action ? activeTheme.text : "text-zinc-500"}`}>
                                           {latestDataPoint?.is_corporate_action ? "Active Event" : "No Active Event"}
                                         </p>
                                         {latestDataPoint?.dividend > 0 && (
-                                          <p className="text-[10px] text-emerald-600 mt-1 font-bold">Dividend: ₹{latestDataPoint.dividend}</p>
+                                          <p className="text-[10px] text-emerald-400 mt-1 font-bold">Dividend: ₹{latestDataPoint.dividend}</p>
                                         )}
                                         {latestDataPoint?.split !== 1 && latestDataPoint?.split != null && (
                                           <p className={`text-[10px] mt-1 font-bold font-mono ${activeTheme.text}`}>Split: {latestDataPoint.split}:1</p>
@@ -1500,17 +1615,17 @@ export default function Dashboard() {
 
       {/* Directory redirects directory modal map overlay */}
       {isMapOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex justify-between items-center border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <BookOpen className={`h-5 w-5 ${activeTheme.text}`} />
-                <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider">Indian Stock Rebranding Directory</h3>
+                <h3 className="font-bold text-zinc-100 text-xs uppercase tracking-wider">Indian Stock Rebranding Directory</h3>
               </div>
-              <button onClick={() => setIsMapOpen(false)} className="text-slate-400 hover:text-slate-600 text-xs font-bold font-mono">Close</button>
+              <button onClick={() => setIsMapOpen(false)} className="text-zinc-400 hover:text-zinc-100 text-xs font-bold font-mono">Close</button>
             </div>
             
-            <p className="text-xs text-slate-500 leading-normal">
+            <p className="text-xs text-zinc-400 leading-normal">
               Some Indian stock tickers have merged or rebranded. Search mapping helps redirect legacy queries to SEBI registered symbols.
             </p>
 
@@ -1529,11 +1644,11 @@ export default function Dashboard() {
                     setSymbol(item.newSymbol);
                     setIsMapOpen(false);
                   }}
-                  className="flex justify-between items-center p-3 rounded-xl bg-slate-50 hover:bg-slate-105 border border-slate-150 hover:border-slate-200 cursor-pointer transition"
+                  className="flex justify-between items-center p-3 rounded-xl bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800 hover:border-amber-500/40 cursor-pointer transition"
                 >
                   <div className="space-y-0.5">
-                    <span className="text-[9px] font-bold text-slate-400 font-mono block">SEARCH KEY: {item.old}</span>
-                    <span className="text-xs font-semibold text-slate-700">{item.name}</span>
+                    <span className="text-[9px] font-bold text-zinc-500 font-mono block">SEARCH KEY: {item.old}</span>
+                    <span className="text-xs font-semibold text-zinc-200">{item.name}</span>
                   </div>
                   <span className={`text-[10px] font-black uppercase font-mono ${activeTheme.text}`}>{item.newSymbol}</span>
                 </div>

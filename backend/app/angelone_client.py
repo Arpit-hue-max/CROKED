@@ -1,11 +1,12 @@
+import gc
 import os
 import time
 import json
 import logging
+import tempfile
 import urllib.request
 import threading
 import pyotp
-from SmartApi import SmartConnect
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -72,6 +73,8 @@ class AngelOneClient:
                 return True
 
             try:
+                from SmartApi import SmartConnect
+
                 logger.info("Initializing Angel One SmartConnect session...")
                 self.smart_connect = SmartConnect(api_key=self.api_key)
                 
@@ -119,50 +122,76 @@ class AngelOneClient:
                     logger.info("Loading instruments from local cache...")
                     try:
                         with open(SCRIP_MASTER_CACHE_PATH, "r", encoding="utf-8") as f:
-                            instruments = json.load(f)
-                            self._build_token_map(instruments)
-                            self._instrument_loaded = True
-                            return
+                            cached = json.load(f)
+                        if isinstance(cached, dict):
+                            self.token_map = {tuple(k.split("|", 1)): v for k, v in cached.items() if "|" in k}
+                            self._apply_index_tokens()
+                        else:
+                            self._build_token_map(cached)
+                        self._instrument_loaded = True
+                        return
                     except Exception as cache_err:
                         logger.warning("Failed to load cached instruments, redownloading: %s", cache_err)
 
-                # Fetch fresh
+                # Fetch fresh into a temp file so raw JSON bytes aren't held alongside parsed objects in RAM
                 logger.info("Downloading fresh instrument master from Angel One...")
                 urls = [
                     "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json",
                     "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
                 ]
-                
-                data = None
+
+                tmp_path = None
                 for url in urls:
                     try:
                         req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
                         with urllib.request.urlopen(req, timeout=15) as response:
-                            data = response.read()
-                            if data:
+                            with tempfile.NamedTemporaryFile(delete=False, suffix=".json") as tmp_file:
+                                while True:
+                                    chunk = response.read(65536)
+                                    if not chunk:
+                                        break
+                                    tmp_file.write(chunk)
+                                tmp_path = tmp_file.name
+                            if tmp_path and os.path.getsize(tmp_path) > 0:
                                 break
                     except Exception as u_err:
                         logger.warning("Failed to fetch from %s: %s", url, u_err)
+                        if tmp_path and os.path.exists(tmp_path):
+                            os.remove(tmp_path)
+                            tmp_path = None
 
-                if not data:
+                if not tmp_path:
                     # Fallback to local expired cache if download failed
                     if os.path.exists(SCRIP_MASTER_CACHE_PATH):
                         logger.warning("Download failed. Falling back to expired local cache.")
                         with open(SCRIP_MASTER_CACHE_PATH, "r", encoding="utf-8") as f:
-                            instruments = json.load(f)
-                            self._build_token_map(instruments)
-                            self._instrument_loaded = True
-                            return
+                            cached = json.load(f)
+                        if isinstance(cached, dict):
+                            self.token_map = {tuple(k.split("|", 1)): v for k, v in cached.items() if "|" in k}
+                            self._apply_index_tokens()
+                        else:
+                            self._build_token_map(cached)
+                        self._instrument_loaded = True
+                        return
                     raise ValueError("Could not download instrument scrip master from any source.")
 
-                # Parse and save cache
-                instruments = json.loads(data)
-                self._build_token_map(instruments)
-                
-                # Write to cache file in background or safely
                 try:
+                    with open(tmp_path, "r", encoding="utf-8") as f:
+                        instruments = json.load(f)
+                finally:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+
+                self._build_token_map(instruments)
+                del instruments
+                gc.collect()
+
+                # Write only compact filtered token map to cache (~hundreds of KB instead of 40MB+)
+                try:
+                    compact_map = {f"{sym}|{seg}": tok for (sym, seg), tok in self.token_map.items()}
                     with open(SCRIP_MASTER_CACHE_PATH, "w", encoding="utf-8") as f:
-                        json.dump(instruments, f)
+                        json.dump(compact_map, f)
+                    del compact_map
                 except Exception as write_err:
                     logger.warning("Could not cache instruments to file: %s", write_err)
 
@@ -171,36 +200,28 @@ class AngelOneClient:
             except Exception as e:
                 logger.exception("Error loading Angel One instruments: %s", e)
 
+    def _apply_index_tokens(self):
+        for idx_sym, val in INDEX_TOKENS.items():
+            self.token_map[(idx_sym, val["exch_seg"])] = val["token"]
+
     def _build_token_map(self, instruments: list):
         self.token_map = {}
         self.symbol_to_name = {}
         self.token_to_symbol = {}
-        
-        # Parse equity and index instruments
+
+        # Parse only equity and index instruments (skip large NFO/MCX option chains to conserve RAM)
         for inst in instruments:
-            # We care about NSE and BSE equities and indices
             seg = inst.get("exch_seg")
             if seg not in ("NSE", "BSE"):
                 continue
 
             symbol = inst.get("symbol", "")
             token = inst.get("token", "")
-            name = inst.get("name", "")
-
-            # E.g. RELIANCE-EQ on NSE
-            if symbol.endswith("-EQ") or symbol.endswith("-GROUP") or seg == "NSE":
+            if symbol.endswith("-EQ") or symbol.endswith("-GROUP") or (seg == "NSE" and "-" not in symbol):
                 clean_symbol = symbol.split("-")[0].upper()
                 self.token_map[(clean_symbol, seg)] = token
-                self.symbol_to_name[clean_symbol] = name
-                self.token_to_symbol[token] = (clean_symbol, seg)
 
-        # Apply hardcoded indices
-        for idx_sym, val in INDEX_TOKENS.items():
-            token = val["token"]
-            seg = val["exch_seg"]
-            self.token_map[(idx_sym, seg)] = token
-            self.symbol_to_name[idx_sym] = val["symbol"]
-            self.token_to_symbol[token] = (idx_sym, seg)
+        self._apply_index_tokens()
 
     def resolve_token(self, symbol: str) -> tuple[str, str]:
         """

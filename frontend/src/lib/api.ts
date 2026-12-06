@@ -86,9 +86,60 @@ export interface PredictionResponse {
   disclaimer: string;
 }
 
+export const TOKEN_STORAGE_KEY = "token";
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setStoredToken(token: string): void {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  }
+}
+
+export function clearStoredToken(): void {
+  if (typeof window !== "undefined") {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+export function getTokenEmailHint(): string | null {
+  const token = getStoredToken();
+  if (!token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = atob(base64);
+    const payload = JSON.parse(json) as { sub?: string; exp?: number };
+    if (payload.exp && payload.exp * 1000 < Date.now()) {
+      clearStoredToken();
+      return null;
+    }
+    return typeof payload.sub === "string" ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
   const headers = new Headers(options.headers || {});
   headers.set("Accept", "application/json");
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
 
   const res = await fetch(`${API_BASE}${path}`, {
     cache: "no-store",
@@ -96,8 +147,11 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     headers,
   });
   if (!res.ok) {
+    if (res.status === 401 && path !== "/api/auth/login") {
+      clearStoredToken();
+    }
     const body = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(body.detail ?? "Request failed");
+    throw new ApiError(body.detail ?? "Request failed", res.status);
   }
   return res.json();
 }
@@ -129,6 +183,52 @@ export interface WatchlistStock {
 }
 
 
+
+export interface UserProfile {
+  id: number;
+  email: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+}
+
+export function registerUser(email: string, password: string) {
+  return apiFetch<UserProfile>("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function loginUser(email: string, password: string) {
+  return apiFetch<TokenResponse>("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function forgotPassword(email: string) {
+  return apiFetch<{ status: string; message: string }>("/api/auth/forgot-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPassword(email: string, code: string, newPassword: string) {
+  return apiFetch<{ status: string; message: string }>("/api/auth/reset-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, code, new_password: newPassword }),
+  });
+}
+
+export function getMe() {
+  return apiFetch<UserProfile>("/api/auth/me");
+}
 
 export function fetchWatchlist() {
   return apiFetch<WatchlistStock[]>("/api/watchlist");

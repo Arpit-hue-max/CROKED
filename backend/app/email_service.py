@@ -1,5 +1,5 @@
 """
-Email service for CROKED.
+Email service for CROOKED.
 
 Sends transactional emails (e.g. password reset codes) via SMTP.
 When SMTP credentials are not configured, falls back to console logging
@@ -10,7 +10,7 @@ Configuration (in backend/.env):
     EMAIL_PORT=587
     EMAIL_USER=your-address@gmail.com
     EMAIL_PASS=your-app-password
-    EMAIL_FROM=CROKED <your-address@gmail.com>
+    EMAIL_FROM=CROOKED <your-address@gmail.com>
 """
 
 import logging
@@ -55,21 +55,21 @@ def send_verification_code(to_email: str, code: str) -> bool:
 
     try:
         msg = MIMEMultipart("alternative")
-        msg["Subject"] = "CROKED — Your Password Reset Code"
-        msg["From"] = email_from or f"CROKED <{email_user}>"
+        msg["Subject"] = "CROOKED — Your Password Reset Code"
+        msg["From"] = email_from or f"CROOKED <{email_user}>"
         msg["To"] = to_email
 
         text_body = (
-            f"Your CROKED password reset code is: {code}\n\n"
+            f"Your CROOKED password reset code is: {code}\n\n"
             f"This code is valid for 10 minutes. Do not share it.\n\n"
             f"If you did not request this, please ignore this email.\n\n"
-            f"— CROKED Team (Educational Stock Analytics)"
+            f"— CROOKED Team (Educational Stock Analytics)"
         )
 
         html_body = f"""
         <html><body style="font-family: sans-serif; max-width: 480px; margin: auto; padding: 32px;">
           <div style="background: #0f172a; border-radius: 16px; padding: 32px; text-align: center;">
-            <h1 style="color: #38bdf8; font-size: 20px; margin: 0 0 8px;">CROKED</h1>
+            <h1 style="color: #38bdf8; font-size: 20px; margin: 0 0 8px;">CROOKED</h1>
             <p style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; margin: 0 0 24px;">Password Reset</p>
             <div style="background: #1e293b; border-radius: 12px; padding: 24px; margin: 0 0 24px;">
               <p style="color: #64748b; font-size: 12px; margin: 0 0 8px;">Your verification code</p>
@@ -79,7 +79,7 @@ def send_verification_code(to_email: str, code: str) -> bool:
             <p style="color: #475569; font-size: 11px; margin: 16px 0 0;">If you did not request this, you can safely ignore it.</p>
           </div>
           <p style="color: #94a3b8; font-size: 10px; text-align: center; margin-top: 16px;">
-            CROKED — Educational Indian Stock Analytics. Not financial advice.
+            CROOKED — Educational Indian Stock Analytics. Not financial advice.
           </p>
         </body></html>
         """
@@ -126,21 +126,21 @@ def send_welcome_email(to_email: str) -> bool:
 
     try:
         msg = MIMEMultipart("alternative")
-        msg["Subject"] = "Welcome to CROKED — Your Stock Analytics Journey Begins 🚀"
-        msg["From"] = email_from or f"CROKED <{email_user}>"
+        msg["Subject"] = "Welcome to CROOKED — Your Stock Analytics Journey Begins 🚀"
+        msg["From"] = email_from or f"CROOKED <{email_user}>"
         msg["To"] = to_email
 
         text_body = (
-            f"Welcome to CROKED!\n\n"
+            f"Welcome to CROOKED!\n\n"
             f"Thank you for creating your account ({to_email}).\n\n"
             f"Here's what you can do:\n"
             f"  • Search & analyze 2000+ Indian stocks (NSE/BSE)\n"
             f"  • Get ML-powered predictions (XGBoost, LSTM, Ensemble)\n"
             f"  • Build your personal watchlist\n"
             f"  • Track prediction accuracy with drift monitoring\n\n"
-            f"IMPORTANT: CROKED is an educational tool. Predictions are NOT financial advice.\n\n"
+            f"IMPORTANT: CROOKED is an educational tool. Predictions are NOT financial advice.\n\n"
             f"Happy analyzing!\n"
-            f"— The CROKED Team\n"
+            f"— The CROOKED Team\n"
         )
 
         html_body = f"""\
@@ -148,7 +148,7 @@ def send_welcome_email(to_email: str) -> bool:
           <div style="background: linear-gradient(145deg, #0f172a, #1e293b); border-radius: 20px; padding: 40px 32px; text-align: center; border: 1px solid #334155;">
             <!-- Logo -->
             <div style="margin-bottom: 24px;">
-              <h1 style="color: #f59e0b; font-size: 28px; font-weight: 900; letter-spacing: 0.15em; margin: 0;">CROKED</h1>
+              <h1 style="color: #f59e0b; font-size: 28px; font-weight: 900; letter-spacing: 0.15em; margin: 0;">CROOKED</h1>
               <p style="color: #64748b; font-size: 10px; text-transform: uppercase; letter-spacing: 0.2em; margin: 4px 0 0;">Indian Stock Analytics</p>
             </div>
 
@@ -193,14 +193,14 @@ def send_welcome_email(to_email: str) -> bool:
             <!-- Disclaimer -->
             <div style="margin-top: 28px; padding-top: 20px; border-top: 1px solid #1e293b;">
               <p style="color: #475569; font-size: 10px; margin: 0; line-height: 1.5;">
-                ⚠️ CROKED is an educational tool for stock analytics.<br>
+                ⚠️ CROOKED is an educational tool for stock analytics.<br>
                 Predictions are NOT financial advice. Always do your own research.
               </p>
             </div>
           </div>
 
           <p style="color: #475569; font-size: 9px; text-align: center; margin-top: 16px;">
-            You're receiving this because you registered at CROKED. No action needed if this was you.
+            You're receiving this because you registered at CROOKED. No action needed if this was you.
           </p>
         </body></html>
         """

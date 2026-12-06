@@ -1,46 +1,48 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Inter } from "next/font/google";
+import { JetBrains_Mono, Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const plusJakarta = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const spaceGrotesk = Space_Grotesk({
+  variable: "--font-display",
   subsets: ["latin"],
+  weight: ["500", "600", "700"],
 });
 
-const inter = Inter({
-  variable: "--font-inter",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
-  themeColor: "#0f172a",
+  themeColor: "#09090b",
 };
 
 export const metadata: Metadata = {
-  title: "CROKED — ML-Powered Indian Stock Market Analytics",
+  title: "CROOKED — ML-Powered Indian Stock Market Analytics",
   description:
     "ML-powered stock trend analysis for NSE and BSE Indian equities, F&O, and commodities. Features XGBoost + LSTM ensemble predictions, FII/DII institutional flow tracking, real-time sentiment analysis, and technical indicators.",
-  keywords: ["Indian stock market", "NSE", "BSE", "stock prediction", "ML analytics", "FII DII", "NIFTY 50", "SENSEX", "technical analysis", "XGBoost", "LSTM"],
-  authors: [{ name: "CROKED" }],
+  keywords: ["Indian stock market", "NSE", "BSE", "stock prediction", "ML analytics", "FII DII", "NIFTY 50", "SENSEX", "technical analysis", "XGBoost", "LSTM", "CROOKED"],
+  authors: [{ name: "CROOKED" }],
   openGraph: {
-    title: "CROKED — Indian Stock Market ML Analytics",
+    title: "CROOKED — Indian Stock Market ML Analytics",
     description: "ML-powered stock trend forecasting for NSE and BSE equities, F&O, and commodities.",
     type: "website",
     locale: "en_IN",
-    siteName: "CROKED",
+    siteName: "CROOKED",
   },
   twitter: {
     card: "summary_large_image",
-    title: "CROKED — Indian Stock Market ML Analytics",
+    title: "CROOKED — Indian Stock Market ML Analytics",
     description: "ML-powered stock trend forecasting for NSE and BSE equities, F&O, and commodities.",
   },
   robots: {
@@ -48,8 +50,8 @@ export const metadata: Metadata = {
     follow: true,
   },
   other: {
-    "application-name": "CROKED",
-    "msapplication-TileColor": "#0f172a",
+    "application-name": "CROOKED",
+    "msapplication-TileColor": "#09090b",
   },
 };
 
@@ -61,9 +63,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} h-full antialiased`}
+      className={`${plusJakarta.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-gradient-to-br from-[#fefdfb] via-[#faf6f0] to-[#f4ebe1] text-stone-900">
+      <body className="min-h-full flex flex-col bg-[#09090b] text-zinc-100 selection:bg-amber-500/30 selection:text-amber-200">
         {children}
       </body>
     </html>

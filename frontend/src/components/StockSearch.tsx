@@ -81,16 +81,16 @@ export default function StockSearchBar({ onSelect, selectedSymbol, marketType = 
     <div ref={wrapperRef} className="relative w-full max-w-xl z-30">
       {/* Search input box */}
       <motion.div
-        animate={focused ? { boxShadow: "0 0 0 3px rgba(251,191,36,0.18)" } : { boxShadow: "0 1px 4px rgba(0,0,0,0.06)" }}
+        animate={focused ? { boxShadow: "0 0 0 3px rgba(245,158,11,0.18)" } : { boxShadow: "0 4px 20px rgba(0,0,0,0.4)" }}
         transition={{ duration: 0.18 }}
-        className={`flex items-center gap-2.5 rounded-2xl border bg-white px-4 py-3 transition-colors duration-150 ${
-          focused ? "border-amber-400/70" : "border-slate-200 hover:border-slate-300"
+        className={`flex items-center gap-2.5 rounded-2xl border bg-zinc-900/90 backdrop-blur-md px-4 py-3 transition-colors duration-150 ${
+          focused ? "border-amber-500/70" : "border-zinc-800 hover:border-zinc-700"
         }`}
       >
         <motion.div animate={focused ? { rotate: 0, scale: 1.1 } : { rotate: 0, scale: 1 }} transition={{ duration: 0.18 }}>
           {loading
-            ? <Loader2 className="h-4 w-4 text-amber-500 animate-spin" />
-            : <Search className={`h-4 w-4 transition-colors ${focused ? "text-amber-600" : "text-slate-400"}`} />
+            ? <Loader2 className="h-4 w-4 text-amber-400 animate-spin" />
+            : <Search className={`h-4 w-4 transition-colors ${focused ? "text-amber-400" : "text-zinc-500"}`} />
           }
         </motion.div>
 
@@ -119,7 +119,7 @@ export default function StockSearchBar({ onSelect, selectedSymbol, marketType = 
             if (e.key === "Escape") { setOpen(false); inputRef.current?.blur(); }
           }}
           placeholder="Search NSE/BSE stocks (e.g. RELIANCE, TCS, NIFTY 50)…"
-          className="w-full bg-transparent text-slate-800 placeholder:text-slate-400 outline-none text-sm font-medium"
+          className="w-full bg-transparent text-zinc-100 placeholder:text-zinc-500 outline-none text-sm font-medium"
           aria-label="Search Indian stocks"
           autoComplete="off"
         />
@@ -133,7 +133,7 @@ export default function StockSearchBar({ onSelect, selectedSymbol, marketType = 
               transition={{ duration: 0.12 }}
               type="button"
               onClick={clearQuery}
-              className="text-slate-400 hover:text-slate-600 transition shrink-0"
+              className="text-zinc-500 hover:text-zinc-200 transition shrink-0"
             >
               <X className="h-3.5 w-3.5" />
             </motion.button>
@@ -149,7 +149,7 @@ export default function StockSearchBar({ onSelect, selectedSymbol, marketType = 
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16, ease: "easeOut" }}
-            className="absolute z-40 mt-2 w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-72 overflow-y-auto divide-y divide-slate-100"
+            className="absolute z-40 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 shadow-2xl max-h-72 overflow-y-auto divide-y divide-zinc-800/80"
           >
             {filteredResults.map((stock, i) => (
               <motion.li
@@ -161,13 +161,13 @@ export default function StockSearchBar({ onSelect, selectedSymbol, marketType = 
                 <button
                   type="button"
                   onClick={() => selectSymbol(stock.symbol, stock.name)}
-                  className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-amber-50/50 transition-colors duration-100 group"
+                  className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-amber-500/10 transition-colors duration-100 group"
                 >
                   <div className="space-y-0.5">
-                    <p className="text-xs font-bold text-slate-800 leading-tight group-hover:text-amber-700 transition-colors">{stock.name}</p>
-                    <p className="text-[10px] text-slate-400 font-semibold tracking-wide">{stock.symbol} · {stock.sector}</p>
+                    <p className="text-xs font-bold text-zinc-100 leading-tight group-hover:text-amber-300 transition-colors">{stock.name}</p>
+                    <p className="text-[10px] text-zinc-400 font-semibold tracking-wide">{stock.symbol} · {stock.sector}</p>
                   </div>
-                  <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-[9px] font-black text-amber-700 border border-amber-100 uppercase tracking-wider shrink-0 ml-3">
+                  <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 text-[9px] font-black text-amber-300 border border-amber-500/30 uppercase tracking-wider shrink-0 ml-3">
                     {stock.exchange}
                   </span>
                 </button>
@@ -194,8 +194,8 @@ export default function StockSearchBar({ onSelect, selectedSymbol, marketType = 
             onClick={() => selectSymbol(sym)}
             className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide border transition-all duration-150 shadow-xs ${
               selectedSymbol === sym
-                ? "bg-amber-50 border-amber-300 text-amber-700 shadow-amber-100"
-                : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 hover:border-slate-300"
+                ? "bg-amber-500/15 border-amber-500/50 text-amber-300 shadow-amber-500/10"
+                : "bg-zinc-900/90 border-zinc-800 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 hover:border-zinc-700"
             }`}
           >
             <TrendingUp className="h-2.5 w-2.5" />

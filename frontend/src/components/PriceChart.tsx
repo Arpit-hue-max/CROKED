@@ -57,17 +57,17 @@ export default function PriceChart({
 
     const chart = createChart(containerRef.current, {
       layout: {
-        background: { type: ColorType.Solid, color: "#ffffff" },
-        textColor: "#64748b",
+        background: { type: ColorType.Solid, color: "#111115" },
+        textColor: "#a1a1aa",
       },
       grid: {
-        vertLines: { color: "#f1f5f9" },
-        horzLines: { color: "#f1f5f9" },
+        vertLines: { color: "#1f1f26" },
+        horzLines: { color: "#1f1f26" },
       },
       width: containerRef.current.clientWidth,
       height: 380,
-      timeScale: { borderColor: "#e2e8f0", timeVisible: true, secondsVisible: false },
-      rightPriceScale: { borderColor: "#e2e8f0" },
+      timeScale: { borderColor: "#27272a", timeVisible: true, secondsVisible: false },
+      rightPriceScale: { borderColor: "#27272a" },
     });
 
     const candlestickSeries = chart.addSeries(CandlestickSeries, {
@@ -80,7 +80,7 @@ export default function PriceChart({
     });
 
     const volumeSeries = chart.addSeries(HistogramSeries, {
-      color: "#cbd5e1",
+      color: "#3f3f46",
       priceFormat: { type: "volume" },
       priceScaleId: "volume",
     });
@@ -227,7 +227,7 @@ export default function PriceChart({
   return (
     <div
       ref={containerRef}
-      className="w-full rounded-xl border border-slate-200 bg-white shadow-sm"
+      className="w-full rounded-xl border border-zinc-800 bg-[#111115] shadow-sm overflow-hidden"
     />
   );
 }

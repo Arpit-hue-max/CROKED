@@ -2,15 +2,23 @@ services:
   - type: web
     name: croked-api
     runtime: python
+    plan: free
     region: singapore  # Closest to India for low latency
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    buildCommand: pip install --no-cache-dir -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 30
+    healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.12"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: PYTHONDONTWRITEBYTECODE
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       - key: CORS_ORIGINS
-        value: https://croked.vercel.app,http://localhost:3000
+        value: https://crooked.vercel.app,https://croked.vercel.app,http://localhost:3000
       - key: RATE_LIMIT
         value: "60/minute"
       - key: OMP_NUM_THREADS
@@ -45,4 +53,3 @@ services:
         sync: false
       - key: ANGELONE_TOTP_SECRET
         sync: false
-

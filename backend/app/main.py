@@ -16,16 +16,15 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.database import get_db, engine, Base
+from app.database import get_db, ensure_tables_initialized
 from app.auth import get_password_hash, verify_password, create_access_token, get_current_user_required
 from app.models_db import User, Watchlist, PredictionDrift
 from app.data_service import df_to_records, get_stock_info, latest_quote, fetch_ohlcv
-from app.features_pipeline import build_multi_layer_dataset
 from app.indian_stocks import normalize_symbol, search_stocks
-from app.ml_predictor import generate_prediction
 from app.models import (
     HealthResponse,
     PredictionResponse,
@@ -43,13 +42,16 @@ from app.models import (
 )
 
 LOG_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "croked_debug.log")
+_log_handlers: list[logging.Handler] = [logging.StreamHandler()]
+if not os.environ.get("RENDER"):
+    try:
+        _log_handlers.append(logging.FileHandler(LOG_FILE, encoding="utf-8"))
+    except Exception:
+        pass
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler(LOG_FILE, encoding='utf-8')
-    ]
+    handlers=_log_handlers,
 )
 logger = logging.getLogger(__name__)
 
@@ -65,34 +67,28 @@ def get_next_business_day(d: date) -> date:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("CROKED Indian Stock Prediction API starting")
+    logger.info("CROOKED Indian Stock Prediction API starting")
     import asyncio
-    db_retries = 5
+    db_retries = 2
     for attempt in range(1, db_retries + 1):
         try:
             logger.info(f"Connecting to database and initializing tables (attempt {attempt}/{db_retries})...")
-            Base.metadata.create_all(bind=engine)
+            await asyncio.to_thread(ensure_tables_initialized)
             logger.info("Database tables initialized successfully")
-            # Proactively preload Angel One instruments master
-            from app.angelone_client import angelone_client
-            if angelone_client.is_configured():
-                logger.info("Preloading Angel One instrument master...")
-                import threading
-                threading.Thread(target=angelone_client.load_instruments, daemon=True).start()
             break
         except Exception as e:
             logger.warning(f"Database initialization failed on attempt {attempt}/{db_retries}: {e}")
             if attempt < db_retries:
-                await asyncio.sleep(3)
+                await asyncio.sleep(1)
             else:
-                logger.exception("Failed to initialize database tables after maximum retries")
+                logger.warning("Deferring database table initialization to first database request")
     yield
     logger.info("API shutting down")
 
 
 
 app = FastAPI(
-    title="CROKED — Indian Stock Prediction API",
+    title="CROOKED — Indian Stock Prediction API",
     description="Educational ML-powered stock analysis for NSE/BSE. Not financial advice.",
     version="0.1.0",
     lifespan=lifespan,
@@ -104,7 +100,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"https://croked(-.*)?\.vercel\.app",
+    allow_origin_regex=r"https://(croked|crooked)(-[a-zA-Z0-9-]+)?\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -128,7 +124,7 @@ async def health(request: Request):
 
 
 @app.get("/api/debug/logs")
-async def get_debug_logs():
+async def get_debug_logs(current_user: User = Depends(get_current_user_required)):
     try:
         if os.path.exists(LOG_FILE):
             with open(LOG_FILE, "r", encoding="utf-8") as f:
@@ -142,7 +138,11 @@ async def get_debug_logs():
 
 @app.get("/api/stocks/search", response_model=list[StockSearchResult])
 @limiter.limit(settings.rate_limit)
-async def stock_search(request: Request, q: str = Query("", max_length=50)):
+async def stock_search(
+    request: Request,
+    q: str = Query("", max_length=50),
+    current_user: User = Depends(get_current_user_required),
+):
     import asyncio
     loop = asyncio.get_event_loop()
     results = await loop.run_in_executor(None, search_stocks, q)
@@ -157,7 +157,11 @@ _QUOTES_CACHE_TTL = 15.0  # Cache quotes for 15 seconds
 
 @app.get("/api/stocks/quotes", response_model=dict[str, Quote])
 @limiter.limit(settings.rate_limit)
-async def stock_quotes(request: Request, symbols: str = Query(..., description="Comma-separated list of symbols")):
+async def stock_quotes(
+    request: Request,
+    symbols: str = Query(..., description="Comma-separated list of symbols"),
+    current_user: User = Depends(get_current_user_required),
+):
     try:
         import asyncio
         import time
@@ -214,7 +218,9 @@ async def stock_quotes(request: Request, symbols: str = Query(..., description="
                         raise ValueError(f"No history for {sym}")
                     q = latest_quote(df)
                     
-                    # Cache the quote
+                    # Cache the quote (bounded size to prevent unbounded memory growth)
+                    if len(_QUOTES_CACHE) > 200:
+                        _QUOTES_CACHE.clear()
                     _QUOTES_CACHE[sym] = (q, now)
                     return sym, q
                 except Exception as e:
@@ -240,7 +246,7 @@ async def stock_quotes(request: Request, symbols: str = Query(..., description="
                     }
 
             loop = asyncio.get_event_loop()
-            with ThreadPoolExecutor(max_workers=min(len(missing_symbols), 12)) as pool:
+            with ThreadPoolExecutor(max_workers=min(len(missing_symbols), 4)) as pool:
                 futures = [loop.run_in_executor(pool, fetch_one, sym) for sym in missing_symbols]
                 pairs = await asyncio.gather(*futures)
 
@@ -261,8 +267,11 @@ async def stock_data(
     symbol: str,
     period: str = Query("1y", pattern="^(1d|5d|1mo|3mo|6mo|1y|2y|5y)$"),
     interval: str = Query("1d", pattern="^(1m|2m|5m|15m|30m|60m|90m|1h|1d|1wk|1mo)$"),
+    current_user: User = Depends(get_current_user_required),
 ):
     try:
+        from app.features_pipeline import build_multi_layer_dataset
+
         normalized = normalize_symbol(symbol)
         df, news_feed = build_multi_layer_dataset(normalized, period, interval)
         info = get_stock_info(normalized)
@@ -295,12 +304,16 @@ async def stock_predict(
     interval: str = Query("1d", pattern="^(1m|2m|5m|15m|30m|60m|90m|1h|1d|1wk|1mo)$"),
     days: int = Query(5, ge=1, le=7),
     model: str = Query("Ensemble", pattern="^(XGBoost|LSTM|Ensemble)$"),
+    current_user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
     try:
+        from app.features_pipeline import build_multi_layer_dataset
+        from app.ml_predictor import generate_prediction
+
         normalized = normalize_symbol(symbol)
         df, _ = build_multi_layer_dataset(normalized, period, interval)
-        result = generate_prediction(df, forecast_days=days, model_name=model)
+        result = generate_prediction(df, forecast_days=days, model_name=model, symbol=normalized)
         
         # Save drift log (tomorrow's prediction) to database only for daily intervals
         if interval == "1d" and result.get("forecasts"):
@@ -333,39 +346,56 @@ async def stock_predict(
         raise HTTPException(status_code=500, detail="Prediction service error. Try again later.") from exc
 
 
-@app.post("/api/auth/register")
+def _normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def _is_valid_email(email: str) -> bool:
+    if "@" not in email or email.startswith("@") or email.endswith("@"):
+        return False
+    _, domain = email.rsplit("@", 1)
+    return "." in domain and not domain.startswith(".") and not domain.endswith(".")
+
+
+@app.post("/api/auth/register", response_model=UserResponse)
 @limiter.limit(settings.rate_limit)
 async def register(request: Request, user_in: UserRegister, db: Session = Depends(get_db)):
+    email = _normalize_email(user_in.email)
+    if not _is_valid_email(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address")
+    if len(user_in.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+
+    existing = db.query(User).filter(func.lower(User.email) == email).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+
     try:
-        existing = db.query(User).filter(User.email == user_in.email).first()
-        if existing:
-            return JSONResponse(status_code=400, content={"detail": "Email already registered"})
-        
         hashed_password = get_password_hash(user_in.password)
-        user = User(email=user_in.email, hashed_password=hashed_password)
+        user = User(email=email, hashed_password=hashed_password)
         db.add(user)
         db.commit()
         db.refresh(user)
+    except Exception:
+        db.rollback()
+        logger.exception("Registration failed for %s", email)
+        raise HTTPException(status_code=500, detail="Registration failed. Please try again.")
 
-        # Send welcome email (non-blocking)
-        try:
-            from app.email_service import send_welcome_email
-            send_welcome_email(user.email)
-        except Exception as e:
-            logger.warning(f"Could not send welcome email to {user.email}: {e}")
-
-        return UserResponse(id=user.id, email=user.email)
+    # Send welcome email (non-blocking)
+    try:
+        from app.email_service import send_welcome_email
+        send_welcome_email(user.email)
     except Exception as e:
-        import traceback
-        tb = traceback.format_exc()
-        logger.error(f"Registration crash: {e}\n{tb}")
-        return JSONResponse(status_code=400, content={"detail": f"Registration failed: {str(e)}", "traceback": tb})
+        logger.warning(f"Could not send welcome email to {user.email}: {e}")
+
+    return UserResponse(id=user.id, email=user.email)
 
 
 @app.post("/api/auth/login", response_model=Token)
 @limiter.limit(settings.rate_limit)
 async def login(request: Request, user_in: UserLogin, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == user_in.email).first()
+    email = _normalize_email(user_in.email)
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user or not verify_password(user_in.password, user.hashed_password):
         raise HTTPException(status_code=400, detail="Incorrect email or password")
         
@@ -373,22 +403,26 @@ async def login(request: Request, user_in: UserLogin, db: Session = Depends(get_
     return Token(access_token=access_token, token_type="bearer")
 
 
-_VERIFICATION_CODES: dict[str, str] = {}
+_VERIFICATION_CODES: dict[str, tuple[str, float]] = {}
+_VERIFICATION_CODE_TTL_SECONDS = 600
+
 
 @app.post("/api/auth/forgot-password", response_model=dict)
 @limiter.limit(settings.rate_limit)
 async def forgot_password_endpoint(request: Request, forgot_in: ForgotPasswordRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == forgot_in.email).first()
+    email = _normalize_email(forgot_in.email)
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user:
         raise HTTPException(status_code=400, detail="Email address is not registered")
         
     import random
+    import time
     from app.email_service import send_verification_code
     code = f"{random.randint(100000, 999999)}"
-    _VERIFICATION_CODES[forgot_in.email] = code
+    _VERIFICATION_CODES[email] = (code, time.time())
     
     # Attempt SMTP delivery; falls back to console log if SMTP is not configured
-    sent_via_email = send_verification_code(forgot_in.email, code)
+    sent_via_email = send_verification_code(user.email, code)
     
     return {
         "status": "success",
@@ -400,15 +434,23 @@ async def forgot_password_endpoint(request: Request, forgot_in: ForgotPasswordRe
         # SECURITY: 'code' is intentionally NOT included in the response.
     }
 
+
 @app.post("/api/auth/reset-password", response_model=dict)
 @limiter.limit(settings.rate_limit)
 async def reset_password_endpoint(request: Request, reset_in: ResetPasswordRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == reset_in.email).first()
+    import time
+    email = _normalize_email(reset_in.email)
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user:
         raise HTTPException(status_code=400, detail="Email address not found")
         
-    saved_code = _VERIFICATION_CODES.get(reset_in.email)
-    if not saved_code or saved_code != reset_in.code:
+    entry = _VERIFICATION_CODES.get(email)
+    if not entry:
+        raise HTTPException(status_code=400, detail="Incorrect or expired verification code")
+    saved_code, created_at = entry
+    if time.time() - created_at > _VERIFICATION_CODE_TTL_SECONDS or saved_code != reset_in.code.strip():
+        if time.time() - created_at > _VERIFICATION_CODE_TTL_SECONDS:
+            _VERIFICATION_CODES.pop(email, None)
         raise HTTPException(status_code=400, detail="Incorrect or expired verification code")
         
     if len(reset_in.new_password) < 8:
@@ -419,7 +461,7 @@ async def reset_password_endpoint(request: Request, reset_in: ResetPasswordReque
     db.commit()
     
     # Remove code after successful verification
-    _VERIFICATION_CODES.pop(reset_in.email, None)
+    _VERIFICATION_CODES.pop(email, None)
     
     return {"status": "success", "message": "Password updated successfully"}
 
@@ -572,7 +614,11 @@ async def update_drift(request: Request, db: Session = Depends(get_db)):
 
 @app.get("/api/monitoring/drift", response_model=dict)
 @limiter.limit(settings.rate_limit)
-async def get_drift_stats(request: Request, db: Session = Depends(get_db)):
+async def get_drift_stats(
+    request: Request,
+    current_user: User = Depends(get_current_user_required),
+    db: Session = Depends(get_db),
+):
     completed = db.query(PredictionDrift).filter(PredictionDrift.actual_price != None).order_by(PredictionDrift.prediction_date.desc()).all()
     
     if not completed:

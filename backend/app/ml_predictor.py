@@ -3,7 +3,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.calibration import CalibratedClassifierCV
+from sklearn.isotonic import IsotonicRegression
 from sklearn.metrics import accuracy_score, mean_squared_error
 from xgboost import XGBClassifier, XGBRegressor
 
@@ -74,6 +74,13 @@ def _prepare_features(df: pd.DataFrame) -> pd.DataFrame:
 
 _BACKTEST_CACHE: dict[tuple, dict[str, Any]] = {}
 _PREDICTION_CACHE: dict[tuple, dict[str, Any]] = {}
+_MAX_ML_CACHE_SIZE = 24
+
+
+def _set_bounded_cache(cache_dict: dict[tuple, dict[str, Any]], key: tuple, value: dict[str, Any]) -> None:
+    if len(cache_dict) >= _MAX_ML_CACHE_SIZE:
+        cache_dict.pop(next(iter(cache_dict)))
+    cache_dict[key] = value
 
 
 def walk_forward_backtest(
@@ -82,6 +89,7 @@ def walk_forward_backtest(
     test_window: int = 20,
     forecast_days: int = 5,
     model_name: str = "Ensemble",
+    symbol: str = "",
 ) -> dict[str, Any]:
     """
     Walk-forward validation per accuracy guide — no random shuffling, no peeking ahead.
@@ -96,7 +104,8 @@ def walk_forward_backtest(
         }
         
     last_date = df.iloc[-1]["Date"]
-    cache_key = (len(df), last_date, train_window, test_window, forecast_days, model_name)
+    last_close_key = round(float(df.iloc[-1]["Close"]), 4)
+    cache_key = (symbol, len(df), last_date, last_close_key, train_window, test_window, forecast_days, model_name)
     if cache_key in _BACKTEST_CACHE:
         logger.info("Using cached backtest metrics for %s", model_name)
         return _BACKTEST_CACHE[cache_key]
@@ -155,6 +164,7 @@ def walk_forward_backtest(
                 reg_alpha=0.1,
                 reg_lambda=1.0,
                 random_state=42,
+                n_jobs=1,
                 eval_metric="logloss",
             )
             reg = XGBRegressor(
@@ -166,11 +176,13 @@ def walk_forward_backtest(
                 reg_alpha=0.1,
                 reg_lambda=1.0,
                 random_state=42,
+                n_jobs=1,
             )
             clf.fit(X_train, y_dir_train, verbose=False)
             reg.fit(X_train, y_ret_train, verbose=False)
             xgb_dir_prob = clf.predict_proba(X_test)[:, 1]
             xgb_ret_pred = reg.predict(X_test)
+            del clf, reg
 
         if model_name in ("LSTM", "Ensemble"):
             from app.lstm_model import train_and_predict_lstm
@@ -215,7 +227,7 @@ def walk_forward_backtest(
         "folds": folds,
         "message": None,
     }
-    _BACKTEST_CACHE[cache_key] = result
+    _set_bounded_cache(_BACKTEST_CACHE, cache_key, result)
     
     # Clean up memory
     import gc
@@ -224,7 +236,7 @@ def walk_forward_backtest(
     return result
 
 
-def generate_prediction(df: pd.DataFrame, forecast_days: int = 5, model_name: str = "Ensemble") -> dict[str, Any]:
+def generate_prediction(df: pd.DataFrame, forecast_days: int = 5, model_name: str = "Ensemble", symbol: str = "") -> dict[str, Any]:
     """
     Train on all available history and predict next N days.
     Predicts log-return direction and expected return with confidence intervals.
@@ -233,7 +245,8 @@ def generate_prediction(df: pd.DataFrame, forecast_days: int = 5, model_name: st
         raise ValueError("Dataframe is empty")
 
     last_date = df.iloc[-1]["Date"]
-    cache_key = (len(df), last_date, forecast_days, model_name)
+    last_close_key = round(float(df.iloc[-1]["Close"]), 4)
+    cache_key = (symbol, len(df), last_date, last_close_key, forecast_days, model_name)
     if cache_key in _PREDICTION_CACHE:
         logger.info("Using cached prediction for %s - %s", model_name, last_date)
         return _PREDICTION_CACHE[cache_key]
@@ -266,6 +279,7 @@ def generate_prediction(df: pd.DataFrame, forecast_days: int = 5, model_name: st
             reg_alpha=0.1,
             reg_lambda=1.0,
             random_state=42,
+            n_jobs=1,
             eval_metric="logloss",
         )
         reg = XGBRegressor(
@@ -277,18 +291,21 @@ def generate_prediction(df: pd.DataFrame, forecast_days: int = 5, model_name: st
             reg_alpha=0.1,
             reg_lambda=1.0,
             random_state=42,
+            n_jobs=1,
         )
         clf.fit(X, y_dir, verbose=False)
         reg.fit(X, y_ret, verbose=False)
 
         # Apply isotonic calibration to correct overconfident XGBoost probability estimates
-        # Uses cv='prefit' since the classifier is already trained on full history
         try:
-            calibrated_clf = CalibratedClassifierCV(clf, cv="prefit", method="isotonic")
             # Use last 20% of data as the calibration set (time-ordered — no leakage)
             calib_split = max(20, int(len(X) * 0.2))
-            calibrated_clf.fit(X.iloc[-calib_split:], y_dir.iloc[-calib_split:])
-            xgb_up_prob = float(calibrated_clf.predict_proba(last_features)[0][1])
+            raw_calib_probs = clf.predict_proba(X.iloc[-calib_split:])[:, 1]
+            iso_reg = IsotonicRegression(out_of_bounds="clip")
+            iso_reg.fit(raw_calib_probs, y_dir.iloc[-calib_split:].to_numpy())
+            raw_last_prob = float(clf.predict_proba(last_features)[0][1])
+            xgb_up_prob = float(iso_reg.predict([raw_last_prob])[0])
+            del iso_reg
         except Exception as calib_err:
             logger.warning("Calibration failed, using raw XGBoost probabilities: %s", calib_err)
             xgb_up_prob = float(clf.predict_proba(last_features)[0][1])
@@ -323,7 +340,7 @@ def generate_prediction(df: pd.DataFrame, forecast_days: int = 5, model_name: st
     vol = float(last_row["Volatility_20d"]) if not pd.isna(last_row["Volatility_20d"]) else 0.01
     interval_width = 1.96 * vol
 
-    backtest = walk_forward_backtest(df, forecast_days=forecast_days, model_name=model_name)
+    backtest = walk_forward_backtest(df, forecast_days=forecast_days, model_name=model_name, symbol=symbol)
 
     # Recursive multi-step forecasting: for each day, update key lag features
     # and re-predict instead of applying a fixed geometric decay.
@@ -405,10 +422,12 @@ def generate_prediction(df: pd.DataFrame, forecast_days: int = 5, model_name: st
             "Not financial advice. Indian market investments carry risk — consult a SEBI-registered advisor."
         ),
     }
-    _PREDICTION_CACHE[cache_key] = result
-    
+    _set_bounded_cache(_PREDICTION_CACHE, cache_key, result)
+
     # Clean up memory
     import gc
+    if model_name in ("XGBoost", "Ensemble"):
+        del clf, reg
     gc.collect()
     
     return result

@@ -41,8 +41,8 @@ export default function ThreeDMarketGauge({
   return (
     <div className="relative flex flex-col items-center justify-center h-full w-full p-4">
       <div className="flex items-center gap-1.5 mb-4">
-        <Gauge className="h-4 w-4 text-cyan-600 animate-pulse" />
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Market Momentum</span>
+        <Gauge className="h-4 w-4 text-amber-400 animate-pulse" />
+        <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">Market Momentum</span>
       </div>
 
       {/* SVG 3D-like Dial */}
@@ -52,13 +52,13 @@ export default function ThreeDMarketGauge({
           <defs>
             <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#ef4444" /> {/* Red / Bearish */}
-              <stop offset="35%" stopColor="#fca5a5" />
-              <stop offset="50%" stopColor="#cbd5e1" /> {/* Gray / Neutral */}
-              <stop offset="65%" stopColor="#86efac" />
-              <stop offset="100%" stopColor="#22c55e" /> {/* Green / Bullish */}
+              <stop offset="35%" stopColor="#fb7185" />
+              <stop offset="50%" stopColor="#52525b" /> {/* Zinc / Neutral */}
+              <stop offset="65%" stopColor="#34d399" />
+              <stop offset="100%" stopColor="#10b981" /> {/* Green / Bullish */}
             </linearGradient>
             <filter id="gauge-shadow" x="-10%" y="-10%" width="120%" height="120%">
-              <feDropShadow dx="0" dy="2" stdDeviation="1.5" floodColor="#0f172a" floodOpacity="0.08" />
+              <feDropShadow dx="0" dy="2" stdDeviation="1.5" floodColor="#000000" floodOpacity="0.5" />
             </filter>
           </defs>
           
@@ -73,8 +73,8 @@ export default function ThreeDMarketGauge({
           />
 
           {/* Core Hub */}
-          <circle cx="50" cy="50" r="5" fill="#475569" className="z-10" />
-          <circle cx="50" cy="50" r="2.5" fill="#cbd5e1" className="z-20" />
+          <circle cx="50" cy="50" r="5" fill="#f59e0b" className="z-10" />
+          <circle cx="50" cy="50" r="2.5" fill="#18181b" className="z-20" />
         </svg>
 
         {/* Rotating Needle */}
@@ -83,10 +83,10 @@ export default function ThreeDMarketGauge({
             rotate: springRotation,
             transformOrigin: "bottom center",
           }}
-          className="absolute bottom-0 w-1 h-14 bg-slate-700 rounded-full shadow-md flex flex-col items-center justify-start z-10"
+          className="absolute bottom-0 w-1 h-14 bg-zinc-200 rounded-full shadow-md flex flex-col items-center justify-start z-10"
         >
           {/* Needle Tip Arrow */}
-          <div className="w-2.5 h-2.5 bg-cyan-600 rounded-full -mt-1 shadow-sm border border-white" />
+          <div className="w-2.5 h-2.5 bg-amber-400 rounded-full -mt-1 shadow-sm border border-zinc-950" />
         </motion.div>
       </div>
 
@@ -94,17 +94,17 @@ export default function ThreeDMarketGauge({
       <div className="mt-4 text-center">
         {predictedDirection ? (
           <div className="space-y-1">
-            <p className={`text-sm font-black tracking-tight ${predictedDirection === "up" ? "text-emerald-600" : "text-rose-600"}`}>
+            <p className={`text-sm font-black tracking-tight ${predictedDirection === "up" ? "text-emerald-400" : "text-rose-400"}`}>
               {predictedDirection === "up" ? "BULLISH FORECAST" : "BEARISH FORECAST"}
             </p>
-            <p className="text-[10px] text-slate-450 font-semibold tracking-wide uppercase">
+            <p className="text-[10px] text-zinc-400 font-semibold tracking-wide uppercase">
               {confidence}% Confidence · {modelName}
             </p>
           </div>
         ) : (
           <div className="space-y-1">
-            <p className="text-sm font-bold text-slate-400">NO ACTIVE SIGNAL</p>
-            <p className="text-[10px] text-slate-450 font-semibold tracking-wide">Select ticker to load model metrics</p>
+            <p className="text-sm font-bold text-zinc-400">NO ACTIVE SIGNAL</p>
+            <p className="text-[10px] text-zinc-500 font-semibold tracking-wide">Select ticker to load model metrics</p>
           </div>
         )}
       </div>

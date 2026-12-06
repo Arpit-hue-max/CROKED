@@ -17,6 +17,7 @@ import {
   Gauge
 } from "lucide-react";
 import ThreeDCard from "./ThreeDCard";
+import Loading3DScene from "./Loading3DScene";
 import { motion, AnimatePresence } from "framer-motion";
 
 export default function DriftMonitor() {
@@ -71,9 +72,11 @@ export default function DriftMonitor() {
 
   if (loading && !stats) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <RefreshCw className="h-8 w-8 animate-spin text-cyan-600" />
-      </div>
+      <Loading3DScene
+        variant="stage"
+        title="Loading Drift Telemetry"
+        subtitle="Evaluating historical directional accuracy & MAE across active ML models…"
+      />
     );
   }
 
@@ -81,46 +84,46 @@ export default function DriftMonitor() {
   const showWarning = overallAcc !== null && overallAcc !== undefined && overallAcc < 53.0;
 
   return (
-    <div className="space-y-8 animate-fade-in text-slate-800">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-4">
+    <div className="space-y-8 animate-fade-in text-zinc-200">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800 pb-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h2 className="text-2xl font-bold tracking-tight text-zinc-50">
             Model Drift & Performance Monitor
           </h2>
-          <p className="mt-1 text-slate-500 text-sm">
+          <p className="mt-1 text-zinc-400 text-sm">
             Tracks real-world prediction accuracy by matching historical forecasts with actual closing prices.
           </p>
         </div>
         <button
           onClick={handleUpdate}
           disabled={updating}
-          className="flex items-center gap-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-4 py-2.5 text-xs font-bold transition shadow-sm disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 hover:border-amber-500/40 text-zinc-200 px-4 py-2.5 text-xs font-bold transition shadow-sm disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 text-slate-450 ${updating ? "animate-spin" : ""}`} />
+          <RefreshCw className={`h-3.5 w-3.5 text-amber-400 ${updating ? "animate-spin" : ""}`} />
           Update Actual Prices
         </button>
       </header>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-700 text-xs font-bold flex gap-2 items-center">
-          <AlertCircle className="h-5 w-5 shrink-0 text-rose-500" />
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-300 text-xs font-bold flex gap-2 items-center">
+          <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
           {error}
         </div>
       )}
 
       {msg && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-emerald-800 text-xs font-bold flex gap-2 items-center">
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-300 text-xs font-bold flex gap-2 items-center">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
           {msg}
         </div>
       )}
 
       {showWarning && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-5 text-amber-800 text-xs font-medium flex gap-3 shadow-inner">
-          <AlertTriangle className="h-5 w-5 shrink-0 text-amber-500 mt-0.5" />
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-amber-200 text-xs font-medium flex gap-3 shadow-inner">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400 mt-0.5" />
           <div>
-            <h4 className="font-bold text-amber-900">Model Performance Alert</h4>
-            <p className="mt-1 leading-relaxed text-amber-700">
+            <h4 className="font-bold text-amber-300">Model Performance Alert</h4>
+            <p className="mt-1 leading-relaxed text-amber-200/80">
               The overall directional accuracy has dropped below 53% ({overallAcc}%). This indicates potential market regime changes or model drift. Retraining model parameters is recommended.
             </p>
           </div>
@@ -128,9 +131,9 @@ export default function DriftMonitor() {
       )}
 
       {!stats || stats.total_predictions === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-slate-500 shadow-sm">
-          <Gauge className="h-12 w-12 mx-auto text-slate-400 mb-4" />
-          <h3 className="text-lg font-bold text-slate-800 mb-1">No Drift Logs Yet</h3>
+        <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-12 text-center text-zinc-400 shadow-sm">
+          <Gauge className="h-12 w-12 mx-auto text-amber-400/70 mb-4" />
+          <h3 className="text-lg font-bold text-zinc-100 mb-1">No Drift Logs Yet</h3>
           <p className="text-xs max-w-sm mx-auto leading-relaxed">
             Once you perform forecasting predictions on stock tickers, those forecasts will log here. As days pass, click &quot;Update Actual Prices&quot; to evaluate them.
           </p>
@@ -140,16 +143,16 @@ export default function DriftMonitor() {
           {/* Summary Cards with 3D spring tilt */}
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             <ThreeDCard className="shadow-sm">
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 h-full flex flex-col justify-between">
-                <div className="flex justify-between items-start text-slate-450">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Directional Accuracy</span>
-                  <TrendingUp className="h-5 w-5 text-cyan-600" />
+              <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6 h-full flex flex-col justify-between">
+                <div className="flex justify-between items-start text-zinc-400">
+                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">Directional Accuracy</span>
+                  <TrendingUp className="h-5 w-5 text-amber-400" />
                 </div>
                 <div className="mt-4">
-                  <p className="text-4xl font-black text-slate-900 tracking-tight font-mono">
+                  <p className="text-4xl font-black text-zinc-50 tracking-tight font-mono">
                     {overallAcc !== null ? `${overallAcc}%` : "N/A"}
                   </p>
-                  <p className="mt-1 text-[10px] text-slate-400 uppercase font-bold tracking-wider">
+                  <p className="mt-1 text-[10px] text-zinc-500 uppercase font-bold tracking-wider">
                     Across all models and symbols
                   </p>
                 </div>
@@ -157,16 +160,16 @@ export default function DriftMonitor() {
             </ThreeDCard>
 
             <ThreeDCard className="shadow-sm">
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 h-full flex flex-col justify-between">
-                <div className="flex justify-between items-start text-slate-450">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Logged Forecasts</span>
-                  <LineChart className="h-5 w-5 text-cyan-600" />
+              <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6 h-full flex flex-col justify-between">
+                <div className="flex justify-between items-start text-zinc-400">
+                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">Logged Forecasts</span>
+                  <LineChart className="h-5 w-5 text-amber-400" />
                 </div>
                 <div className="mt-4">
-                  <p className="text-4xl font-black text-slate-900 tracking-tight font-mono">
+                  <p className="text-4xl font-black text-zinc-50 tracking-tight font-mono">
                     {stats.total_predictions}
                   </p>
-                  <p className="mt-1 text-[10px] text-slate-400 uppercase font-bold tracking-wider">
+                  <p className="mt-1 text-[10px] text-zinc-500 uppercase font-bold tracking-wider">
                     Evaluated historical points
                   </p>
                 </div>
@@ -174,21 +177,21 @@ export default function DriftMonitor() {
             </ThreeDCard>
 
             <ThreeDCard className="shadow-sm">
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 h-full flex flex-col justify-between">
-                <div className="flex justify-between items-start text-slate-450">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Model Coverage</span>
-                  <Gauge className="h-5 w-5 text-cyan-600" />
+              <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6 h-full flex flex-col justify-between">
+                <div className="flex justify-between items-start text-zinc-400">
+                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">Model Coverage</span>
+                  <Gauge className="h-5 w-5 text-amber-400" />
                 </div>
                 <div className="mt-4">
-                  <p className="text-lg font-black text-slate-800 uppercase tracking-tight mb-2">
+                  <p className="text-lg font-black text-zinc-100 uppercase tracking-tight mb-2">
                     {Object.keys(stats.models).length} Active Models
                   </p>
-                  <div className="text-[10px] text-slate-500 font-medium space-y-1.5 border-t border-slate-100 pt-2">
+                  <div className="text-[10px] text-zinc-400 font-medium space-y-1.5 border-t border-zinc-800 pt-2">
                     {Object.entries(stats.models).map(([m, data]) => (
                       <div key={m} className="flex justify-between items-center">
-                        <span className="font-bold text-slate-450">{m}:</span>
+                        <span className="font-bold text-zinc-400">{m}:</span>
                         <span>
-                          <strong className="text-slate-800 font-mono">{data.accuracy}%</strong> Acc (MAE: <span className="font-mono">{data.mae}</span>)
+                          <strong className="text-zinc-100 font-mono">{data.accuracy}%</strong> Acc (MAE: <span className="font-mono">{data.mae}</span>)
                         </span>
                       </div>
                     ))}
@@ -199,14 +202,14 @@ export default function DriftMonitor() {
           </div>
 
           {/* Historical Data Table */}
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
-            <div className="border-b border-slate-100 bg-slate-50/60 px-6 py-4">
-              <h3 className="font-bold text-slate-800 text-sm uppercase tracking-wider">Recent Evaluations</h3>
+          <div className="rounded-2xl border border-zinc-800 bg-[#111115] overflow-hidden shadow-sm">
+            <div className="border-b border-zinc-800 bg-zinc-950/60 px-6 py-4">
+              <h3 className="font-bold text-zinc-100 text-sm uppercase tracking-wider">Recent Evaluations</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 text-slate-400 font-bold bg-slate-50/20 uppercase tracking-wider">
+                  <tr className="border-b border-zinc-800 text-zinc-400 font-bold bg-zinc-950/40 uppercase tracking-wider">
                     <th className="px-6 py-3.5">Date</th>
                     <th className="px-6 py-3.5">Ticker</th>
                     <th className="px-6 py-3.5">Model</th>
@@ -216,7 +219,7 @@ export default function DriftMonitor() {
                     <th className="px-6 py-3.5 text-center">Direction Correct?</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700 font-semibold">
+                <tbody className="divide-y divide-zinc-800/70 text-zinc-300 font-semibold">
                   <AnimatePresence>
                     {stats.recent_predictions.map((p, index) => (
                       <motion.tr 
@@ -224,28 +227,28 @@ export default function DriftMonitor() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.3, delay: Math.min(index * 0.05, 0.5) }}
-                        whileHover={{ scale: 1.002, x: 2, backgroundColor: "rgba(248, 250, 252, 0.8)" }}
+                        whileHover={{ scale: 1.002, x: 2, backgroundColor: "rgba(39, 39, 42, 0.45)" }}
                         key={p.id} 
-                        className="hover:bg-slate-50 transition duration-150 cursor-default"
+                        className="hover:bg-zinc-900/70 transition duration-150 cursor-default"
                       >
-                        <td className="px-6 py-3.5 font-mono text-slate-400">{p.prediction_date}</td>
-                        <td className="px-6 py-3.5 font-bold text-slate-900">{p.symbol}</td>
+                        <td className="px-6 py-3.5 font-mono text-zinc-400">{p.prediction_date}</td>
+                        <td className="px-6 py-3.5 font-bold text-zinc-100">{p.symbol}</td>
                         <td className="px-6 py-3.5">
-                          <span className="rounded bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-500 border border-slate-200/60 uppercase">
+                          <span className="rounded bg-zinc-900 px-2.5 py-0.5 text-[10px] font-bold text-amber-300 border border-zinc-800 uppercase">
                             {p.model_name}
                           </span>
                         </td>
-                        <td className="px-6 py-3.5 font-mono text-slate-800">₹{p.predicted_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-                        <td className="px-6 py-3.5 font-mono text-slate-900">₹{p.actual_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-                        <td className="px-6 py-3.5 font-mono text-rose-600 font-bold">
+                        <td className="px-6 py-3.5 font-mono text-zinc-200">₹{p.predicted_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
+                        <td className="px-6 py-3.5 font-mono text-zinc-100">₹{p.actual_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
+                        <td className="px-6 py-3.5 font-mono text-rose-400 font-bold">
                           {p.error_pct.toFixed(2)}%
                         </td>
                         <td className="px-6 py-3.5">
                           <div className="flex justify-center">
                             {p.is_correct ? (
-                              <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
                             ) : (
-                              <XCircle className="h-5 w-5 text-rose-500" />
+                              <XCircle className="h-5 w-5 text-rose-400" />
                             )}
                           </div>
                         </td>

@@ -15,9 +15,7 @@ httpx==0.28.1
 SQLAlchemy>=2.0.36
 psycopg2-binary==2.9.12
 PyJWT==2.8.0
-passlib[bcrypt]==1.7.4
---extra-index-url https://download.pytorch.org/whl/cpu
-torch>=2.6.0
+bcrypt>=4.0.0
 smartapi-python
 pyotp
 logzero

@@ -1,15 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --background: #fdfaf2;
-  --foreground: #1c1917;
+  --background: #09090b;
+  --foreground: #f4f4f5;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-jakarta);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-jetbrains);
 }
 
 body {
@@ -18,6 +19,15 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+h1, h2, h3, .font-display {
+  font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
 * {
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: #3f3f46 transparent;
 }

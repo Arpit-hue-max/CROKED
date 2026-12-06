@@ -108,10 +108,10 @@ If you prefer serverless hosting, you can split the layers.
   `postgresql://postgres.xxx:password@aws-0-xx.pooler.supabase.com:6543/postgres?pgbouncer=true`
 
 ### 2. Backend API (Render / Railway)
-- Deploy the `backend/` directory as a Web Service.
-- Set the build command: `pip install -r requirements.txt`
-- Set the start command: `uvicorn app.main:app --host 0.0.0.0 --port 8000`
-- Inject all environment variables from your `backend/.env` into Render/Railway's dashboard.
+- Deploy the `backend/` directory as a Web Service (compatible with Render's 512 MB Free plan).
+- Set the build command: `pip install --no-cache-dir -r requirements.txt`
+- Set the start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 30`
+- Recommended Render env vars: `MALLOC_ARENA_MAX=2`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, plus `DATABASE_URL` (e.g. Supabase Postgres), `JWT_SECRET`, and `CORS_ORIGINS`.
 
 ### 3. Frontend Dashboard (Vercel / Netlify)
 - Deploy the `frontend/` directory to Vercel.
