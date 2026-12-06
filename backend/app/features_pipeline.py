@@ -2,8 +2,10 @@ import os
 import sqlite3
 import json
 import time
+import threading
 import logging
 import datetime
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -17,31 +19,35 @@ class MarketDataCache:
     """SQLite-based cache to store fetched yfinance historical data to prevent rate limits."""
     def __init__(self, db_path=CACHE_DB_PATH):
         self.db_path = db_path
+        self._lock = threading.Lock()
         self._init_db()
 
     def _init_db(self):
         try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS cache (
-                    key TEXT PRIMARY KEY,
-                    value TEXT,
-                    updated_at REAL
-                )
-            ''')
-            conn.commit()
-            conn.close()
+            with self._lock:
+                conn = sqlite3.connect(self.db_path, timeout=10)
+                cursor = conn.cursor()
+                cursor.execute('PRAGMA journal_mode=WAL')
+                cursor.execute('''
+                    CREATE TABLE IF NOT EXISTS cache (
+                        key TEXT PRIMARY KEY,
+                        value TEXT,
+                        updated_at REAL
+                    )
+                ''')
+                conn.commit()
+                conn.close()
         except Exception as e:
             logger.error(f"Failed to initialize SQLite cache database: {e}")
 
     def get(self, key: str, max_age_seconds: float = 28800):  # 8 hours cache for index data
         try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-            cursor.execute('SELECT value, updated_at FROM cache WHERE key = ?', (key,))
-            row = cursor.fetchone()
-            conn.close()
+            with self._lock:
+                conn = sqlite3.connect(self.db_path, timeout=10)
+                cursor = conn.cursor()
+                cursor.execute('SELECT value, updated_at FROM cache WHERE key = ?', (key,))
+                row = cursor.fetchone()
+                conn.close()
             if row:
                 value_str, updated_at = row
                 if time.time() - updated_at < max_age_seconds:
@@ -52,12 +58,14 @@ class MarketDataCache:
 
     def set(self, key: str, value):
         try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-            cursor.execute('INSERT OR REPLACE INTO cache (key, value, updated_at) VALUES (?, ?, ?)',
-                           (key, json.dumps(value), time.time()))
-            conn.commit()
-            conn.close()
+            payload = json.dumps(value)
+            with self._lock:
+                conn = sqlite3.connect(self.db_path, timeout=10)
+                cursor = conn.cursor()
+                cursor.execute('INSERT OR REPLACE INTO cache (key, value, updated_at) VALUES (?, ?, ?)',
+                               (key, payload, time.time()))
+                conn.commit()
+                conn.close()
         except Exception as e:
             logger.warning(f"Error writing cache for key {key}: {e}")
 
@@ -598,10 +606,26 @@ def get_stock_sector(symbol: str) -> str:
         return "Unknown"
 
 
+_DATASET_CACHE: dict[tuple[str, str, str], tuple[float, pd.DataFrame, list[dict]]] = {}
+_DATASET_CACHE_TTL = 60.0
+_DATASET_CACHE_MAX = 6
+_DATASET_LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
+_DATASET_GLOBAL_LOCK = threading.Lock()
+
+
+def _get_dataset_lock(key: tuple[str, str, str]) -> threading.Lock:
+    with _DATASET_GLOBAL_LOCK:
+        lock = _DATASET_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _DATASET_LOCKS[key] = lock
+        return lock
+
+
 def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "1d") -> tuple[pd.DataFrame, list[dict]]:
     """
     Main orchestrator that constructs the entire multi-layer Indian stock market dataset.
-    Returns: (features_dataframe, news_headlines_list)
+    Deduplicates concurrent builds for the same (symbol, period, interval) and caches briefly.
     """
     from app.indian_stocks import normalize_symbol
     try:
@@ -609,6 +633,24 @@ def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "
     except Exception:
         pass
 
+    ds_key = (symbol, period, interval)
+    ds_lock = _get_dataset_lock(ds_key)
+    with ds_lock:
+        now = time.time()
+        if ds_key in _DATASET_CACHE:
+            ts, cached_df, cached_news = _DATASET_CACHE[ds_key]
+            if now - ts < _DATASET_CACHE_TTL:
+                return cached_df.copy(), list(cached_news)
+
+        result_df, result_news = _build_multi_layer_dataset_uncached(symbol, period, interval)
+        if len(_DATASET_CACHE) >= _DATASET_CACHE_MAX:
+            _DATASET_CACHE.pop(next(iter(_DATASET_CACHE)))
+        _DATASET_CACHE[ds_key] = (time.time(), result_df.copy(), list(result_news))
+        return result_df, result_news
+
+
+def _build_multi_layer_dataset_uncached(symbol: str, period: str = "1y", interval: str = "1d") -> tuple[pd.DataFrame, list[dict]]:
+    """Internal uncached multi-layer dataset builder."""
     # Fetch target stock data.
     if interval != "1d":
         # For intraday data, fetch a larger window to compute SMA_200 and walk-forward validation correctly
@@ -617,24 +659,21 @@ def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "
         else:
             extended_period = "1mo"
     else:
-        # We fetch extra days to allow indicators (like SMA_200) to populate correctly
-        extended_period = "5y"
-        if period in ("1mo", "3mo", "6mo"):
-            extended_period = "2y"
-        
+        # 2y (~500 trading days) covers SMA_200 + walk-forward folds; only use 5y when explicitly requested
+        extended_period = "5y" if period == "5y" else "2y"
+
     stock_df = fetch_ohlcv_with_cache(symbol, extended_period, interval)
     if stock_df.empty:
         raise ValueError(f"Failed to fetch market data for {symbol}")
-        
+
     # Live stock price updates: Patch the last row or append a new row in stock_df
-    # with the 2s cached live quote to ensure features/predictions use live prices
     if interval == "1d":
         quote = fetch_live_quote_cached(symbol)
         if quote:
             q_date = pd.to_datetime(quote["date"], utc=True)
             q_date_only = q_date.date()
             stock_df['Date_only'] = stock_df['Date'].dt.date
-            
+
             mask = stock_df['Date_only'] == q_date_only
             if mask.any():
                 idx = stock_df[mask].index[-1]
@@ -653,18 +692,44 @@ def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "
                     "Volume": quote["volume"]
                 }])
                 stock_df = pd.concat([stock_df, new_row], ignore_index=True)
-            
+
             stock_df = stock_df.drop(columns=['Date_only'], errors='ignore')
 
     # Calculate indicators
     stock_df = calculate_technical_indicators(stock_df)
     stock_df = generate_delivery_and_trades(stock_df)
-    
-    # 2. Add Index Data
-    nifty_df = fetch_ohlcv_with_cache("^NSEI", extended_period, interval)
-    bank_df = fetch_ohlcv_with_cache("^NSEBANK", extended_period, interval)
-    vix_df = fetch_ohlcv_with_cache("^INDIAVIX", extended_period, interval)
-    
+
+    sector_mapping = {
+        "IT": "^CNXIT",
+        "Banking": "^NSEBANK",
+        "NBFC": "^NSEBANK",
+        "Auto": "^CNXAUTO"
+    }
+    sector = get_stock_sector(symbol)
+    sector_ticker = sector_mapping.get(sector, "^NSEI")
+
+    # Fetch index and macro context tickers concurrently with bounded 3 workers
+    context_tickers = list(dict.fromkeys([
+        "^NSEI", "^NSEBANK", "^INDIAVIX", sector_ticker,
+        "USDINR=X", "CL=F", "GC=F", "^TNX",
+    ]))
+    context_frames: dict[str, pd.DataFrame] = {}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        future_map = {
+            pool.submit(fetch_ohlcv_with_cache, t, extended_period, interval): t
+            for t in context_tickers
+        }
+        for fut, t in future_map.items():
+            try:
+                context_frames[t] = fut.result()
+            except Exception:
+                context_frames[t] = pd.DataFrame(columns=["Date", "Open", "High", "Low", "Close", "Volume"])
+
+    nifty_df = context_frames.get("^NSEI", pd.DataFrame())
+    bank_df = context_frames.get("^NSEBANK", pd.DataFrame())
+    vix_df = context_frames.get("^INDIAVIX", pd.DataFrame())
+    sector_df = context_frames.get(sector_ticker, pd.DataFrame())
+
     # Compute returns & features
     if not nifty_df.empty:
         nifty_df["NIFTY_Return"] = nifty_df["Close"].pct_change()
@@ -672,30 +737,18 @@ def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "
         nifty_df = nifty_df[["Date", "NIFTY_Return", "NIFTY_Volatility"]]
     else:
         nifty_df = pd.DataFrame({"Date": stock_df["Date"], "NIFTY_Return": 0.0, "NIFTY_Volatility": 0.01})
-        
+
     if not bank_df.empty:
         bank_df["BANKNIFTY_Return"] = bank_df["Close"].pct_change()
         bank_df = bank_df[["Date", "BANKNIFTY_Return"]]
     else:
         bank_df = pd.DataFrame({"Date": stock_df["Date"], "BANKNIFTY_Return": 0.0})
-        
+
     if not vix_df.empty:
         vix_df = vix_df.rename(columns={"Close": "INDIAVIX"})[["Date", "INDIAVIX"]]
     else:
         vix_df = pd.DataFrame({"Date": stock_df["Date"], "INDIAVIX": 15.0})
 
-    # Sector specific relative strength (determine index based on sector)
-    sector_mapping = {
-        "IT": "^CNXIT",
-        "Banking": "^NSEBANK",
-        "NBFC": "^NSEBANK",
-        "Auto": "^CNXAUTO"
-    }
-    
-    sector = get_stock_sector(symbol)
-        
-    sector_ticker = sector_mapping.get(sector, "^NSEI")
-    sector_df = fetch_ohlcv_with_cache(sector_ticker, extended_period, interval)
     if not sector_df.empty:
         sector_df["Sector_Return"] = sector_df["Close"].pct_change()
         sector_df = sector_df[["Date", "Sector_Return"]]
@@ -707,16 +760,16 @@ def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "
     merged = pd.merge(merged, bank_df, on="Date", how="left")
     merged = pd.merge(merged, vix_df, on="Date", how="left")
     merged = pd.merge(merged, sector_df, on="Date", how="left")
-    
+
     # Fill Index NaNs
     merged["NIFTY_Return"] = merged["NIFTY_Return"].ffill().fillna(0.0)
     merged["NIFTY_Volatility"] = merged["NIFTY_Volatility"].ffill().fillna(0.01)
     merged["BANKNIFTY_Return"] = merged["BANKNIFTY_Return"].ffill().fillna(0.0)
     merged["INDIAVIX"] = merged["INDIAVIX"].ffill().fillna(15.0)
     merged["Sector_Return"] = merged["Sector_Return"].ffill().fillna(0.0)
-    
+
     merged["Sector_Relative_Strength"] = merged["Return_1d"] - merged["Sector_Return"]
-    
+
     # 3. Sentiment Data
     sentiment_df, news_feed = generate_sentiment_features(symbol, merged["Date"])
     merged = pd.merge(merged, sentiment_df, on="Date", how="left")
@@ -728,11 +781,11 @@ def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "
     fii_dii_df = generate_fii_dii_flows(merged["Date"], merged["NIFTY_Return"])
     merged = pd.merge(merged, fii_dii_df, on="Date", how="left")
 
-    # 5. Macroeconomic Data
-    usdinr_df = fetch_ohlcv_with_cache("USDINR=X", extended_period, interval)
-    crude_df = fetch_ohlcv_with_cache("CL=F", extended_period, interval)
-    gold_df = fetch_ohlcv_with_cache("GC=F", extended_period, interval)
-    us10y_df = fetch_ohlcv_with_cache("^TNX", extended_period, interval)
+    # 5. Macroeconomic Data (already fetched concurrently above)
+    usdinr_df = context_frames.get("USDINR=X", pd.DataFrame())
+    crude_df = context_frames.get("CL=F", pd.DataFrame())
+    gold_df = context_frames.get("GC=F", pd.DataFrame())
+    us10y_df = context_frames.get("^TNX", pd.DataFrame())
     
     if not usdinr_df.empty:
         usdinr_df = usdinr_df.rename(columns={"Close": "USDINR"})[["Date", "USDINR"]]

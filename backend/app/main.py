@@ -97,16 +97,6 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"https://(croked|crooked)(-[a-zA-Z0-9-]+)?\.vercel\.app",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
@@ -115,6 +105,17 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+# Added AFTER security_headers so CORSMiddleware is outermost and error responses keep CORS headers
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/api/health", response_model=HealthResponse)
@@ -270,11 +271,12 @@ async def stock_data(
     current_user: User = Depends(get_current_user_required),
 ):
     try:
+        import asyncio
         from app.features_pipeline import build_multi_layer_dataset
 
         normalized = normalize_symbol(symbol)
-        df, news_feed = build_multi_layer_dataset(normalized, period, interval)
-        info = get_stock_info(normalized)
+        df, news_feed = await asyncio.to_thread(build_multi_layer_dataset, normalized, period, interval)
+        info = await asyncio.to_thread(get_stock_info, normalized)
         quote = latest_quote(df)
 
         return StockDataResponse(
@@ -285,7 +287,7 @@ async def stock_data(
             sector=info.get("sector", "Unknown"),
             period=period,
             quote=quote,
-            data=df_to_records(df),
+            data=await asyncio.to_thread(df_to_records, df),
             news=news_feed,
         )
     except ValueError as exc:
@@ -308,12 +310,13 @@ async def stock_predict(
     db: Session = Depends(get_db),
 ):
     try:
+        import asyncio
         from app.features_pipeline import build_multi_layer_dataset
         from app.ml_predictor import generate_prediction
 
         normalized = normalize_symbol(symbol)
-        df, _ = build_multi_layer_dataset(normalized, period, interval)
-        result = generate_prediction(df, forecast_days=days, model_name=model, symbol=normalized)
+        df, _ = await asyncio.to_thread(build_multi_layer_dataset, normalized, period, interval)
+        result = await asyncio.to_thread(generate_prediction, df, days, model, normalized)
         
         # Save drift log (tomorrow's prediction) to database only for daily intervals
         if interval == "1d" and result.get("forecasts"):
@@ -381,12 +384,13 @@ async def register(request: Request, user_in: UserRegister, db: Session = Depend
         logger.exception("Registration failed for %s", email)
         raise HTTPException(status_code=500, detail="Registration failed. Please try again.")
 
-    # Send welcome email (non-blocking)
+    # Send welcome email in background thread so SMTP never blocks registration response
     try:
+        import threading
         from app.email_service import send_welcome_email
-        send_welcome_email(user.email)
+        threading.Thread(target=send_welcome_email, args=(user.email,), daemon=True).start()
     except Exception as e:
-        logger.warning(f"Could not send welcome email to {user.email}: {e}")
+        logger.warning(f"Could not queue welcome email to {user.email}: {e}")
 
     return UserResponse(id=user.id, email=user.email)
 

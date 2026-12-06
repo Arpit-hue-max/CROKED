@@ -126,8 +126,8 @@ def walk_forward_backtest(
     return_actuals: list[float] = []
     baseline_dir_preds: list[int] = []
 
-    # Limit backtesting to the last 3 folds to keep it extremely fast
-    max_folds = 3
+    # Limit backtesting to the last 2 folds to keep latency fast on constrained CPUs
+    max_folds = 2
     start_positions = []
     pos = len(featured) - test_window
     while pos >= train_window and len(start_positions) < max_folds:
@@ -314,11 +314,12 @@ def generate_prediction(df: pd.DataFrame, forecast_days: int = 5, model_name: st
 
     if model_name in ("LSTM", "Ensemble"):
         from app.lstm_model import train_and_predict_lstm
+        lstm_window = featured.iloc[-360:]
         lstm_up_prob = float(train_and_predict_lstm(
-            featured, y_dir, featured.iloc[-1:], FEATURE_COLS, is_classifier=True
+            lstm_window, y_dir.iloc[-360:], featured.iloc[-1:], FEATURE_COLS, is_classifier=True
         )[0])
         lstm_predicted_return = float(train_and_predict_lstm(
-            featured, y_ret, featured.iloc[-1:], FEATURE_COLS, is_classifier=False
+            lstm_window, y_ret.iloc[-360:], featured.iloc[-1:], FEATURE_COLS, is_classifier=False
         )[0])
 
     if model_name == "XGBoost":

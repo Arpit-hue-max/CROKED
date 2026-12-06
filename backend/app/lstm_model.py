@@ -90,9 +90,9 @@ def train_and_predict_lstm(
     feature_cols: list[str],
     seq_len: int = 20,
     is_classifier: bool = False,
-    epochs: int = 10,
+    epochs: int = 6,
     lr: float = 0.005,
-    batch_size: int = 16,
+    batch_size: int = 32,
 ) -> np.ndarray:
     """
     Fits standard scaler on train data, constructs sequences, trains a pure-NumPy LSTM on CPU,

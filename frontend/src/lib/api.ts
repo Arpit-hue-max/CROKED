@@ -1,5 +1,5 @@
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const rawApiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").trim();
+export const API_BASE = rawApiBase.replace(/\/+$/, "") || "http://localhost:8000";
 
 export interface StockSearchResult {
   symbol: string;
@@ -141,11 +141,49 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    cache: "no-store",
-    ...options,
-    headers,
-  });
+  const method = (options.method || "GET").toUpperCase();
+  const maxAttempts = method === "GET" ? 2 : 1;
+  let res: Response | null = null;
+  let lastNetworkErr: unknown = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        cache: "no-store",
+        ...options,
+        headers,
+      });
+      lastNetworkErr = null;
+      break;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
+      lastNetworkErr = err;
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
+    }
+  }
+
+  if (!res) {
+    if (
+      typeof window !== "undefined" &&
+      window.location.protocol === "https:" &&
+      API_BASE.startsWith("http://localhost")
+    ) {
+      throw new ApiError(
+        "Frontend API URL points to localhost. Set NEXT_PUBLIC_API_URL to your Render URL in Vercel and redeploy.",
+        0,
+      );
+    }
+    const detail =
+      lastNetworkErr instanceof Error && lastNetworkErr.message !== "Failed to fetch"
+        ? lastNetworkErr.message
+        : `Unable to reach backend (${API_BASE}). If Render free tier is waking up or timed out, wait a moment and click retry.`;
+    throw new ApiError(detail, 0);
+  }
+
   if (!res.ok) {
     if (res.status === 401 && path !== "/api/auth/login") {
       clearStoredToken();

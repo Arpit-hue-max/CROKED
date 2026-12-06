@@ -228,17 +228,41 @@ def df_to_records(df: pd.DataFrame) -> list[dict]:
     return records
 
 
+_INFO_CACHE: dict[str, dict] = {}
+
+
 def get_stock_info(symbol: str) -> dict:
+    if symbol in _INFO_CACHE:
+        return _INFO_CACHE[symbol]
+
+    from app.indian_stocks import INDIAN_STOCKS
+    sym_upper = symbol.upper()
+    for item in INDIAN_STOCKS:
+        if item["symbol"].upper() == sym_upper:
+            info_dict = {
+                "name": item["name"],
+                "currency": "USD" if sym_upper.endswith("=F") else "INR",
+                "exchange": item["exchange"],
+                "sector": item["sector"],
+                "market_cap": None,
+            }
+            _INFO_CACHE[symbol] = info_dict
+            return info_dict
+
     try:
         ticker = yf.Ticker(symbol)
         info = ticker.info or {}
-        return {
+        info_dict = {
             "name": info.get("longName") or info.get("shortName") or symbol,
             "currency": info.get("currency", "INR"),
             "exchange": info.get("exchange", "NSE"),
             "sector": info.get("sector", "Unknown"),
             "market_cap": info.get("marketCap"),
         }
+        if len(_INFO_CACHE) > 200:
+            _INFO_CACHE.clear()
+        _INFO_CACHE[symbol] = info_dict
+        return info_dict
     except Exception as exc:
         logger.warning("Could not fetch info for %s: %s", symbol, exc)
         return {"name": symbol, "currency": "INR", "exchange": "NSE", "sector": "Unknown", "market_cap": None}
