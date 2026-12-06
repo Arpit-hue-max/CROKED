@@ -60,7 +60,7 @@ const TICKER_SYMBOLS = [
   "HINDUNILVR.NS", "ITC.NS", "SBIN.NS", "BHARTIARTL.NS", "KOTAKBANK.NS",
   "LT.NS", "AXISBANK.NS", "BAJFINANCE.NS", "ASIANPAINT.NS", "MARUTI.NS",
   "TITAN.NS", "SUNPHARMA.NS", "WIPRO.NS", "ULTRACEMCO.NS", "NESTLEIND.NS",
-  "POWERGRID.NS", "NTPC.NS", "ONGC.NS", "TATAMOTORS.NS", "ADANIENT.NS",
+  "POWERGRID.NS", "NTPC.NS", "ONGC.NS", "TMPV.NS", "ADANIENT.NS",
   "HCLTECH.NS", "TECHM.NS", "M&M.NS", "BAJAJFINSV.NS", "JSWSTEEL.NS",
   "ETERNAL.NS", "JIOFIN.NS", "NYKAA.NS", "IREDA.NS", "HUDCO.NS",
   "GOLDBEES.NS", "SILVERBEES.NS"
@@ -122,7 +122,7 @@ export default function Dashboard() {
     { symbol: "POWERGRID.NS", name: "Power Grid", price: 275.00, originalClose: 270.00, pct: 1.85 },
     { symbol: "NTPC.NS", name: "NTPC", price: 345.00, originalClose: 340.00, pct: 1.47 },
     { symbol: "ONGC.NS", name: "ONGC", price: 265.00, originalClose: 262.00, pct: 1.15 },
-    { symbol: "TATAMOTORS.NS", name: "Tata Motors", price: 950.00, originalClose: 940.00, pct: 1.06 },
+    { symbol: "TMPV.NS", name: "Tata Motors", price: 950.00, originalClose: 940.00, pct: 1.06 },
     { symbol: "ADANIENT.NS", name: "Adani Enterprises", price: 3150.00, originalClose: 3100.00, pct: 1.61 },
     { symbol: "HCLTECH.NS", name: "HCL Tech", price: 1550.00, originalClose: 1565.00, pct: -0.96 },
     { symbol: "TECHM.NS", name: "Tech Mahindra", price: 1250.00, originalClose: 1240.00, pct: 0.81 },
@@ -377,15 +377,18 @@ export default function Dashboard() {
     }
   }, []);
 
-  // Poll live market rates every 15 seconds for fresh updates (authenticated only)
+  // Poll live market rates at a sustainable cadence (60s open / 3m closed) while visible
   useEffect(() => {
     if (!authVerified) return;
     loadLiveMarketRates();
+    const pollMs = marketOpen ? 60000 : 180000;
     const interval = setInterval(() => {
-      loadLiveMarketRates();
-    }, 15000);
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        loadLiveMarketRates();
+      }
+    }, pollMs);
     return () => clearInterval(interval);
-  }, [authVerified, loadLiveMarketRates]);
+  }, [authVerified, marketOpen, loadLiveMarketRates]);
 
   useEffect(() => {
     setTimeout(() => {

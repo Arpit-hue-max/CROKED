@@ -152,8 +152,9 @@ async def stock_search(
 
 # Global in-memory cache for stock quotes to prevent hitting yfinance too hard
 # Schema: { symbol: (quote_dict, fetch_timestamp) }
-_QUOTES_CACHE = {}
-_QUOTES_CACHE_TTL = 15.0  # Cache quotes for 15 seconds
+_QUOTES_CACHE: dict[str, tuple[dict, float]] = {}
+_QUOTES_CACHE_TTL = 120.0  # Cache quotes for 2 minutes to avoid Yahoo 429 rate limits
+_YAHOO_RATE_LIMITED_UNTIL = 0.0
 
 
 @app.get("/api/stocks/quotes", response_model=dict[str, Quote])
@@ -163,14 +164,15 @@ async def stock_quotes(
     symbols: str = Query(..., description="Comma-separated list of symbols"),
     current_user: User = Depends(get_current_user_required),
 ):
+    global _YAHOO_RATE_LIMITED_UNTIL
     try:
         import asyncio
         import time
         import pandas as pd
-        from concurrent.futures import ThreadPoolExecutor
+        import yfinance as yf
         from datetime import datetime, timezone
         from app.data_service import latest_quote
-        from app.features_pipeline import fetch_ohlcv_with_cache, cache
+        from app.features_pipeline import cache
         from app.angelone_client import angelone_client
 
         symbol_list = []
@@ -181,78 +183,96 @@ async def stock_quotes(
                     symbol_list.append(normalize_symbol(s_clean))
                 except Exception:
                     pass
+        symbol_list = list(dict.fromkeys(symbol_list))
 
         # Try to resolve quotes using Angel One bulk market data first
         ao_quotes = {}
         if angelone_client.is_configured():
             try:
-                loop = asyncio.get_event_loop()
-                # Ensure instruments are loaded
-                await loop.run_in_executor(None, angelone_client.load_instruments)
-                # Fetch quotes
-                ao_quotes = await loop.run_in_executor(None, angelone_client.get_quotes, symbol_list)
+                ao_quotes = await asyncio.to_thread(angelone_client.get_quotes, symbol_list)
             except Exception as ao_err:
                 logger.warning("Failed to fetch quotes from Angel One: %s. Falling back to yfinance.", ao_err)
 
-        final_quotes = {}
-        missing_symbols = []
+        final_quotes: dict[str, Quote] = {}
+        missing_symbols: list[str] = []
+        now = time.time()
 
         for sym in symbol_list:
             if sym in ao_quotes and ao_quotes[sym]["price"] > 0:
                 final_quotes[sym] = Quote(**ao_quotes[sym])
+            elif sym in _QUOTES_CACHE and (now - _QUOTES_CACHE[sym][1] < _QUOTES_CACHE_TTL):
+                final_quotes[sym] = Quote(**_QUOTES_CACHE[sym][0])
             else:
                 missing_symbols.append(sym)
 
-        # Fallback to yfinance for any missing/international/failed symbols
-        if missing_symbols:
-            def fetch_one(sym: str) -> tuple[str, dict]:
-                now = time.time()
-                # Check in-memory cache first
-                if sym in _QUOTES_CACHE:
-                    cached_q, cached_time = _QUOTES_CACHE[sym]
-                    if now - cached_time < _QUOTES_CACHE_TTL:
-                        return sym, cached_q
-
+        # Batch fetch missing symbols in ONE Yahoo Finance request instead of N separate calls
+        if missing_symbols and now >= _YAHOO_RATE_LIMITED_UNTIL:
+            def fetch_batch(syms: list[str]) -> dict[str, dict]:
+                global _YAHOO_RATE_LIMITED_UNTIL
+                fetched: dict[str, dict] = {}
                 try:
-                    df = fetch_ohlcv_with_cache(sym, "5d", "1d")
-                    if df.empty:
-                        raise ValueError(f"No history for {sym}")
-                    q = latest_quote(df)
-                    
-                    # Cache the quote (bounded size to prevent unbounded memory growth)
-                    if len(_QUOTES_CACHE) > 200:
-                        _QUOTES_CACHE.clear()
-                    _QUOTES_CACHE[sym] = (q, now)
-                    return sym, q
-                except Exception as e:
-                    logger.warning("Failed to fetch quote for %s: %s", sym, e)
-                    if sym in _QUOTES_CACHE:
-                        return sym, _QUOTES_CACHE[sym][0]
-                    
-                    try:
-                        cache_key = f"ohlcv_{sym}_5d_1d"
-                        cached_data = cache.get(cache_key, max_age_seconds=9999999999)
-                        if cached_data:
-                            df_cached = pd.DataFrame(cached_data)
-                            if not df_cached.empty:
-                                q = latest_quote(df_cached)
-                                return sym, q
-                    except Exception as cache_err:
-                        logger.warning("Failed to load expired SQLite cache for %s: %s", sym, cache_err)
-                    
-                    from datetime import datetime, timezone as tz
-                    return sym, {
-                        "price": 0.0, "change": 0.0, "change_percent": 0.0,
-                        "volume": 0, "as_of": datetime.now(tz.utc).isoformat()
-                    }
+                    batch_df = yf.download(
+                        tickers=syms,
+                        period="5d",
+                        interval="1d",
+                        group_by="ticker",
+                        auto_adjust=True,
+                        progress=False,
+                        threads=False,
+                    )
+                    if batch_df is not None and not batch_df.empty:
+                        is_multi = isinstance(batch_df.columns, pd.MultiIndex)
+                        for sym in syms:
+                            try:
+                                sym_df = batch_df[sym] if (is_multi and sym in batch_df.columns.get_level_values(0)) else (batch_df if not is_multi and len(syms) == 1 else None)
+                                if sym_df is None or sym_df.empty:
+                                    continue
+                                sym_df = sym_df[["Open", "High", "Low", "Close", "Volume"]].dropna()
+                                if sym_df.empty:
+                                    continue
+                                q = latest_quote(sym_df)
+                                fetched[sym] = q
+                            except Exception:
+                                continue
+                except Exception as batch_err:
+                    err_str = str(batch_err).lower()
+                    if "rate" in err_str or "429" in err_str or "too many" in err_str:
+                        _YAHOO_RATE_LIMITED_UNTIL = time.time() + 60.0
+                    logger.warning("Batch yfinance download failed (%s): %s", len(syms), batch_err)
+                return fetched
 
-            loop = asyncio.get_event_loop()
-            with ThreadPoolExecutor(max_workers=min(len(missing_symbols), 4)) as pool:
-                futures = [loop.run_in_executor(pool, fetch_one, sym) for sym in missing_symbols]
-                pairs = await asyncio.gather(*futures)
+            batch_quotes = await asyncio.to_thread(fetch_batch, missing_symbols)
+            if len(_QUOTES_CACHE) > 200:
+                _QUOTES_CACHE.clear()
+            now_after = time.time()
+            for sym, q in batch_quotes.items():
+                _QUOTES_CACHE[sym] = (q, now_after)
+                final_quotes[sym] = Quote(**q)
 
-            for sym, data in pairs:
-                final_quotes[sym] = Quote(**data)
+        # Fallback for any still-missing symbols (expired memory/SQLite cache or zero placeholder)
+        for sym in missing_symbols:
+            if sym in final_quotes:
+                continue
+            if sym in _QUOTES_CACHE:
+                final_quotes[sym] = Quote(**_QUOTES_CACHE[sym][0])
+                continue
+            try:
+                cached_data = cache.get(f"ohlcv_{sym}_5d_1d", max_age_seconds=9999999999)
+                if cached_data:
+                    df_cached = pd.DataFrame(cached_data)
+                    if not df_cached.empty:
+                        final_quotes[sym] = Quote(**latest_quote(df_cached))
+                        continue
+            except Exception as cache_err:
+                logger.warning("Failed to load expired SQLite cache for %s: %s", sym, cache_err)
+
+            final_quotes[sym] = Quote(
+                price=0.0,
+                change=0.0,
+                change_percent=0.0,
+                volume=0,
+                as_of=datetime.now(timezone.utc).isoformat(),
+            )
 
         return final_quotes
     except Exception as exc:

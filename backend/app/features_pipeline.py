@@ -140,6 +140,14 @@ def fetch_ohlcv_with_cache(symbol: str, period: str, interval: str = "1d") -> pd
         return df
     except Exception as e:
         logger.error(f"Error fetching data for context ticker {symbol}: {e}")
+        # Fall back to expired SQLite cache if Yahoo is rate-limiting or down
+        stale = cache.get(cache_key, max_age_seconds=9999999999)
+        if stale:
+            df_stale = pd.DataFrame(stale)
+            if not df_stale.empty:
+                df_stale['Date'] = pd.to_datetime(df_stale['Date'], utc=True)
+                logger.info(f"Serving stale cached data for {symbol} ({period}, {interval})")
+                return df_stale
         # Return empty DataFrame on failure rather than crashing
         return pd.DataFrame(columns=["Date", "Open", "High", "Low", "Close", "Volume"])
 
@@ -380,36 +388,24 @@ def generate_sentiment_features(symbol: str, dates: pd.Series) -> tuple[pd.DataF
             return 0.0
         return (pos_count - neg_count) / total
 
-    # 1. Fetch yfinance news
-    real_news = []
-    try:
-        ticker = yf.Ticker(symbol)
-        real_news = ticker.news or []
-    except Exception as e:
-        logger.warning(f"Could not fetch yfinance news for {symbol}: {e}")
+    # 1. Fetch live Google News RSS articles (cached 30m; avoids Yahoo Finance news 429 rate limits)
+    gnews_cache_key = f"gnews_v1_{symbol}"
+    google_articles = cache.get(gnews_cache_key, max_age_seconds=1800)
+    if google_articles is None:
+        raw_articles = _fetch_google_news_rss(symbol)
+        google_articles = [
+            {
+                "date": art["date"].isoformat(),
+                "headline": art["headline"],
+                "publisher": art["publisher"],
+                "link": art["link"],
+            }
+            for art in raw_articles
+        ]
+        cache.set(gnews_cache_key, google_articles)
 
-    # Process yfinance news
-    for item in real_news:
-        title = item.get("title", "")
-        pub_time = item.get("providerPublishTime")
-        if title and pub_time:
-            pub_date = datetime.datetime.fromtimestamp(pub_time, tz=datetime.timezone.utc).date()
-            sentiment_score = get_lexicon_sentiment(title)
-            
-            headlines_feed.append({
-                "date": pub_date.isoformat(),
-                "headline": title,
-                "publisher": item.get("publisher", "Yahoo Finance"),
-                "link": item.get("link", "#"),
-                "sentiment": "positive" if sentiment_score > 0.05 else ("negative" if sentiment_score < -0.05 else "neutral"),
-                "score": round(sentiment_score, 2)
-            })
-            daily_scores.setdefault(pub_date, []).append(sentiment_score)
-
-    # 2. Fetch live Google News RSS articles
-    google_articles = _fetch_google_news_rss(symbol)
     for art in google_articles:
-        pub_date = art["date"]
+        pub_date = datetime.date.fromisoformat(art["date"])
         title = art["headline"]
         sentiment_score = get_lexicon_sentiment(title)
         
@@ -555,31 +551,42 @@ def generate_fii_dii_flows(dates: pd.Series, nifty_returns: pd.Series) -> pd.Dat
 
 
 def get_corporate_actions(symbol: str, dates: pd.Series) -> pd.DataFrame:
-    """Fetches corporate actions (dividends/splits) via yfinance and maps them to dates."""
+    """Fetches corporate actions (dividends/splits) via yfinance (cached 24h) and maps them to dates."""
     actions_df = pd.DataFrame({"Date": dates, "Dividend": 0.0, "Split": 1.0, "Is_Corporate_Action": 0})
-    
-    try:
-        ticker = yf.Ticker(symbol)
-        actions = ticker.actions
-        if actions is not None and not actions.empty:
-            actions = actions.reset_index()
-            actions["Date"] = pd.to_datetime(actions["Date"], utc=True)
-            
-            # Map values
-            for _, row in actions.iterrows():
-                act_date = row["Date"].date()
-                mask = actions_df["Date"].dt.date == act_date
-                if mask.any():
-                    actions_df.loc[mask, "Dividend"] = float(row.get("Dividends", 0.0))
-                    actions_df.loc[mask, "Split"] = float(row.get("Stock Splits", 1.0))
-                    actions_df.loc[mask, "Is_Corporate_Action"] = 1
-                    
-            # Propagate Corporate Action effect to nearby days (e.g. 2 days before/after ex-date)
-            # Simple rolling max window of 5 days centered
-            actions_df["Is_Corporate_Action"] = actions_df["Is_Corporate_Action"].rolling(5, center=True, min_periods=1).max().fillna(0).astype(int)
-    except Exception as e:
-        logger.warning(f"Could not retrieve corporate actions for {symbol}: {e}")
-        
+    actions_cache_key = f"actions_v1_{symbol}"
+    cached_actions = cache.get(actions_cache_key, max_age_seconds=86400)
+
+    if cached_actions is None:
+        cached_actions = []
+        try:
+            ticker = yf.Ticker(symbol)
+            actions = ticker.actions
+            if actions is not None and not actions.empty:
+                actions = actions.reset_index()
+                actions["Date"] = pd.to_datetime(actions["Date"], utc=True)
+                for _, row in actions.iterrows():
+                    cached_actions.append({
+                        "date": row["Date"].date().isoformat(),
+                        "dividend": float(row.get("Dividends", 0.0)),
+                        "split": float(row.get("Stock Splits", 1.0)),
+                    })
+            cache.set(actions_cache_key, cached_actions)
+        except Exception as e:
+            logger.warning(f"Could not retrieve corporate actions for {symbol}: {e}")
+
+    if cached_actions:
+        for row in cached_actions:
+            act_date = datetime.date.fromisoformat(row["date"])
+            mask = actions_df["Date"].dt.date == act_date
+            if mask.any():
+                actions_df.loc[mask, "Dividend"] = float(row.get("dividend", 0.0))
+                actions_df.loc[mask, "Split"] = float(row.get("split", 1.0))
+                actions_df.loc[mask, "Is_Corporate_Action"] = 1
+
+        actions_df["Is_Corporate_Action"] = (
+            actions_df["Is_Corporate_Action"].rolling(5, center=True, min_periods=1).max().fillna(0).astype(int)
+        )
+
     return actions_df
 
 
@@ -622,10 +629,48 @@ def _get_dataset_lock(key: tuple[str, str, str]) -> threading.Lock:
         return lock
 
 
+def _resolve_extended_period(period: str, interval: str) -> str:
+    if interval != "1d":
+        return "7d" if interval == "1m" else "1mo"
+    return "5y" if period == "5y" else "2y"
+
+
+def _crop_for_period(merged: pd.DataFrame, period: str, interval: str) -> pd.DataFrame:
+    if interval != "1d":
+        if period == "1d":
+            final_df = merged.iloc[-75:].copy()
+        elif period == "5d":
+            final_df = merged.iloc[-375:].copy()
+        else:
+            final_df = merged.copy()
+    else:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        delta_days = 365
+        if period == "1mo":
+            delta_days = 30
+        elif period == "3mo":
+            delta_days = 90
+        elif period == "6mo":
+            delta_days = 180
+        elif period == "2y":
+            delta_days = 730
+        elif period == "5y":
+            delta_days = 1825
+
+        start_date = now - datetime.timedelta(days=delta_days)
+        final_df = merged[merged["Date"] >= start_date].copy()
+        min_rows = 60
+        if len(final_df) < min_rows and len(merged) >= min_rows:
+            final_df = merged.iloc[-min_rows:].copy()
+
+    final_df = final_df.reset_index(drop=True)
+    return final_df.ffill().bfill().fillna(0)
+
+
 def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "1d") -> tuple[pd.DataFrame, list[dict]]:
     """
     Main orchestrator that constructs the entire multi-layer Indian stock market dataset.
-    Deduplicates concurrent builds for the same (symbol, period, interval) and caches briefly.
+    Deduplicates concurrent builds keyed by (symbol, extended_period, interval) so /data and /predict share work.
     """
     from app.indian_stocks import normalize_symbol
     try:
@@ -633,34 +678,25 @@ def build_multi_layer_dataset(symbol: str, period: str = "1y", interval: str = "
     except Exception:
         pass
 
-    ds_key = (symbol, period, interval)
+    extended_period = _resolve_extended_period(period, interval)
+    ds_key = (symbol, extended_period, interval)
     ds_lock = _get_dataset_lock(ds_key)
     with ds_lock:
         now = time.time()
         if ds_key in _DATASET_CACHE:
-            ts, cached_df, cached_news = _DATASET_CACHE[ds_key]
+            ts, cached_merged, cached_news = _DATASET_CACHE[ds_key]
             if now - ts < _DATASET_CACHE_TTL:
-                return cached_df.copy(), list(cached_news)
+                return _crop_for_period(cached_merged, period, interval), list(cached_news)
 
-        result_df, result_news = _build_multi_layer_dataset_uncached(symbol, period, interval)
+        merged_df, result_news = _build_multi_layer_dataset_uncached(symbol, extended_period, interval)
         if len(_DATASET_CACHE) >= _DATASET_CACHE_MAX:
             _DATASET_CACHE.pop(next(iter(_DATASET_CACHE)))
-        _DATASET_CACHE[ds_key] = (time.time(), result_df.copy(), list(result_news))
-        return result_df, result_news
+        _DATASET_CACHE[ds_key] = (time.time(), merged_df.copy(), list(result_news))
+        return _crop_for_period(merged_df, period, interval), result_news
 
 
-def _build_multi_layer_dataset_uncached(symbol: str, period: str = "1y", interval: str = "1d") -> tuple[pd.DataFrame, list[dict]]:
-    """Internal uncached multi-layer dataset builder."""
-    # Fetch target stock data.
-    if interval != "1d":
-        # For intraday data, fetch a larger window to compute SMA_200 and walk-forward validation correctly
-        if interval == "1m":
-            extended_period = "7d"
-        else:
-            extended_period = "1mo"
-    else:
-        # 2y (~500 trading days) covers SMA_200 + walk-forward folds; only use 5y when explicitly requested
-        extended_period = "5y" if period == "5y" else "2y"
+def _build_multi_layer_dataset_uncached(symbol: str, extended_period: str = "2y", interval: str = "1d") -> tuple[pd.DataFrame, list[dict]]:
+    """Internal uncached multi-layer dataset builder returning pre-cropped merged DataFrame."""
 
     stock_df = fetch_ohlcv_with_cache(symbol, extended_period, interval)
     if stock_df.empty:
@@ -830,43 +866,4 @@ def _build_multi_layer_dataset_uncached(symbol: str, period: str = "1y", interva
     merged["Split"] = merged["Split"].fillna(1.0)
     merged["Is_Corporate_Action"] = merged["Is_Corporate_Action"].fillna(0).astype(int)
 
-    # 7. Clean up and crop to user requested period
-    # To handle rolling lookbacks, we crop only AFTER all rolling statistics are computed.
-    if interval != "1d":
-        # For intraday data, slice by row count to handle weekend gaps cleanly
-        if period == "1d":
-            final_df = merged.iloc[-75:].copy()
-        elif period == "5d":
-            final_df = merged.iloc[-375:].copy()
-        else:
-            final_df = merged.copy()
-    else:
-        # Find start date corresponding to period
-        now = datetime.datetime.now(datetime.timezone.utc)
-        delta_days = 365
-        if period == "1mo":
-            delta_days = 30
-        elif period == "3mo":
-            delta_days = 90
-        elif period == "6mo":
-            delta_days = 180
-        elif period == "2y":
-            delta_days = 730
-        elif period == "5y":
-            delta_days = 1825
-            
-        start_date = now - datetime.timedelta(days=delta_days)
-        # Filter final output dataframe
-        final_df = merged[merged["Date"] >= start_date].copy()
-        
-        # If the filtering results in too few rows, fallback to the last N rows of calculations
-        min_rows = 60
-        if len(final_df) < min_rows and len(merged) >= min_rows:
-            final_df = merged.iloc[-min_rows:].copy()
-        
-    final_df = final_df.reset_index(drop=True)
-    
-    # Final cleanup of any potential remaining NaNs
-    final_df = final_df.ffill().bfill().fillna(0)
-    
-    return final_df, news_feed
+    return merged, news_feed
