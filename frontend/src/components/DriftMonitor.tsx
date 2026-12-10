@@ -97,7 +97,7 @@ export default function DriftMonitor() {
         <button
           onClick={handleUpdate}
           disabled={updating}
-          className="flex items-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 hover:border-amber-500/40 text-zinc-200 px-4 py-2.5 text-xs font-bold transition shadow-sm disabled:opacity-50"
+          className="flex items-center justify-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 hover:border-amber-500/40 text-zinc-200 px-4 py-2.5 text-xs font-bold transition shadow-sm disabled:opacity-50 w-full sm:w-auto shrink-0"
         >
           <RefreshCw className={`h-3.5 w-3.5 text-amber-400 ${updating ? "animate-spin" : ""}`} />
           Update Actual Prices
@@ -203,20 +203,20 @@ export default function DriftMonitor() {
 
           {/* Historical Data Table */}
           <div className="rounded-2xl border border-zinc-800 bg-[#111115] overflow-hidden shadow-sm">
-            <div className="border-b border-zinc-800 bg-zinc-950/60 px-6 py-4">
+            <div className="border-b border-zinc-800 bg-zinc-950/60 px-4 sm:px-6 py-4">
               <h3 className="font-bold text-zinc-100 text-sm uppercase tracking-wider">Recent Evaluations</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-zinc-800 text-zinc-400 font-bold bg-zinc-950/40 uppercase tracking-wider">
-                    <th className="px-6 py-3.5">Date</th>
-                    <th className="px-6 py-3.5">Ticker</th>
-                    <th className="px-6 py-3.5">Model</th>
-                    <th className="px-6 py-3.5">Predicted Price</th>
-                    <th className="px-6 py-3.5">Actual Close</th>
-                    <th className="px-6 py-3.5">Error %</th>
-                    <th className="px-6 py-3.5 text-center">Direction Correct?</th>
+                  <tr className="border-b border-zinc-800 text-zinc-400 font-bold bg-zinc-950/40 uppercase tracking-wider whitespace-nowrap">
+                    <th className="px-4 sm:px-6 py-3.5">Date</th>
+                    <th className="px-4 sm:px-6 py-3.5">Ticker</th>
+                    <th className="px-4 sm:px-6 py-3.5">Model</th>
+                    <th className="px-4 sm:px-6 py-3.5">Predicted Price</th>
+                    <th className="px-4 sm:px-6 py-3.5">Actual Close</th>
+                    <th className="px-4 sm:px-6 py-3.5">Error %</th>
+                    <th className="px-4 sm:px-6 py-3.5 text-center">Direction Correct?</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/70 text-zinc-300 font-semibold">
@@ -229,21 +229,21 @@ export default function DriftMonitor() {
                         transition={{ duration: 0.3, delay: Math.min(index * 0.05, 0.5) }}
                         whileHover={{ scale: 1.002, x: 2, backgroundColor: "rgba(39, 39, 42, 0.45)" }}
                         key={p.id} 
-                        className="hover:bg-zinc-900/70 transition duration-150 cursor-default"
+                        className="hover:bg-zinc-900/70 transition duration-150 cursor-default whitespace-nowrap"
                       >
-                        <td className="px-6 py-3.5 font-mono text-zinc-400">{p.prediction_date}</td>
-                        <td className="px-6 py-3.5 font-bold text-zinc-100">{p.symbol}</td>
-                        <td className="px-6 py-3.5">
+                        <td className="px-4 sm:px-6 py-3.5 font-mono text-zinc-400">{p.prediction_date}</td>
+                        <td className="px-4 sm:px-6 py-3.5 font-bold text-zinc-100">{p.symbol}</td>
+                        <td className="px-4 sm:px-6 py-3.5">
                           <span className="rounded bg-zinc-900 px-2.5 py-0.5 text-[10px] font-bold text-amber-300 border border-zinc-800 uppercase">
                             {p.model_name}
                           </span>
                         </td>
-                        <td className="px-6 py-3.5 font-mono text-zinc-200">₹{p.predicted_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-                        <td className="px-6 py-3.5 font-mono text-zinc-100">₹{p.actual_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-                        <td className="px-6 py-3.5 font-mono text-rose-400 font-bold">
+                        <td className="px-4 sm:px-6 py-3.5 font-mono text-zinc-200">₹{p.predicted_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
+                        <td className="px-4 sm:px-6 py-3.5 font-mono text-zinc-100">₹{p.actual_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
+                        <td className="px-4 sm:px-6 py-3.5 font-mono text-rose-400 font-bold">
                           {p.error_pct.toFixed(2)}%
                         </td>
-                        <td className="px-6 py-3.5">
+                        <td className="px-4 sm:px-6 py-3.5">
                           <div className="flex justify-center">
                             {p.is_correct ? (
                               <CheckCircle2 className="h-5 w-5 text-emerald-400" />

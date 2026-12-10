@@ -228,7 +228,7 @@ export default function LoginForm() {
       </div>
 
       {/* Minimal Top Bar */}
-      <header className="relative z-10 mx-auto w-full max-w-5xl px-4 sm:px-6 pt-6 flex items-center justify-between">
+      <header className="relative z-10 mx-auto w-full max-w-5xl px-4 sm:px-6 pt-4 sm:pt-6 flex items-center justify-between gap-2">
         <Link href={activeUserEmail ? "/" : "/login"} className="group">
           <BrandLogo size="md" />
         </Link>
@@ -252,7 +252,7 @@ export default function LoginForm() {
       </header>
 
       {/* Centered Minimalist Glass Card */}
-      <main className="relative z-10 mx-auto w-full max-w-md px-4 py-10 my-auto">
+      <main className="relative z-10 mx-auto w-full max-w-md px-4 py-6 sm:py-10 my-auto">
         <motion.div
           initial={{ opacity: 0, y: 18, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -262,9 +262,9 @@ export default function LoginForm() {
           {/* Subtle gold edge aura */}
           <div className="pointer-events-none absolute -inset-0.5 rounded-[26px] bg-gradient-to-b from-amber-500/30 via-amber-500/5 to-zinc-800/40 blur-[1px]" />
 
-          <div className="relative rounded-3xl border border-zinc-800/90 bg-zinc-950/80 backdrop-blur-2xl p-6 sm:p-8 shadow-[0_24px_80px_-20px_rgba(0,0,0,0.85)] space-y-6">
+          <div className="relative rounded-3xl border border-zinc-800/90 bg-zinc-950/80 backdrop-blur-2xl p-5 sm:p-8 shadow-[0_24px_80px_-20px_rgba(0,0,0,0.85)] space-y-5 sm:space-y-6">
             {/* Emblem badge */}
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/25 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-amber-300">
                 <Sparkles className="h-3 w-3 text-amber-400" />
                 Private Terminal
@@ -514,7 +514,7 @@ export default function LoginForm() {
                 </form>
 
                 {/* Footer links */}
-                <div className="pt-3 border-t border-zinc-800/80 flex items-center justify-between text-xs">
+                <div className="pt-3 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
                   {mode === "forgot" || mode === "reset" ? (
                     <button
                       type="button"

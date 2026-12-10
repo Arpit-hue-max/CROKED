@@ -646,7 +646,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="w-full bg-transparent text-zinc-100">
+    <div className="w-full overflow-x-hidden bg-transparent text-zinc-100">
       <Header
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
@@ -664,7 +664,7 @@ export default function Dashboard() {
       />
 
       {/* Live ticking stock tape */}
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-3">
+      <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 mt-3">
       <div className="w-full overflow-hidden bg-[#111115]/95 border border-zinc-800/90 rounded-2xl py-2 relative z-10 shadow-sm">
         <motion.div
           animate={{ x: [0, -1080] }}
@@ -709,7 +709,7 @@ export default function Dashboard() {
       </div>
 
       {/* Main Content Area with 3D Revolving Tab Transitions */}
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-4 space-y-4">
+      <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 mt-4 space-y-4">
       <AnimatePresence mode="wait">
         {currentTab === "drift" ? (
           <motion.div
@@ -730,12 +730,12 @@ export default function Dashboard() {
             exit={{ opacity: 0, rotateY: -35, z: -100 }}
             transition={{ duration: 0.45, ease: "easeInOut" }}
             style={{ transformStyle: "preserve-3d" as const, perspective: 1000 }}
-            className="grid gap-8 lg:grid-cols-4 items-start"
+            className="grid gap-6 lg:gap-8 lg:grid-cols-4 items-start"
           >
             {/* Left Watchlist Sidebar */}
-            <div className="lg:col-span-1 space-y-4">
+            <div className="lg:col-span-1 min-w-0 space-y-4">
               <ThreeDCard className="shadow-sm">
-                <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-5">
+                <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-4 sm:p-5">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-4 flex items-center gap-2 border-b border-zinc-800 pb-2">
                     <Star className={`h-4 w-4 ${activeTheme.text} fill-current/10`} />
                     My Watchlist
@@ -773,9 +773,9 @@ export default function Dashboard() {
                                 : "bg-zinc-950/60 border-zinc-800/80 hover:bg-zinc-900 text-zinc-300 hover:text-zinc-100"
                             }`}
                           >
-                            <div className="space-y-0.5">
-                              <p className="text-xs font-bold uppercase tracking-wide">{item.symbol}</p>
-                              <p className="text-[10px] text-zinc-500 truncate max-w-[120px]">{item.name}</p>
+                            <div className="space-y-0.5 min-w-0">
+                              <p className="text-xs font-bold uppercase tracking-wide truncate">{item.symbol}</p>
+                              <p className="text-[10px] text-zinc-500 truncate max-w-[140px]">{item.name}</p>
                             </div>
                             <div className="text-right">
                               <p className="text-xs font-mono font-bold text-zinc-100">
@@ -795,18 +795,18 @@ export default function Dashboard() {
             </div>
 
             {/* Main Dashboard Content */}
-            <div className="lg:col-span-3 space-y-8">
+            <div className="lg:col-span-3 min-w-0 space-y-6 sm:space-y-8">
               <motion.header 
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="space-y-6"
+                className="space-y-5 sm:space-y-6"
               >
                 <div>
                   <p className={`text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5 ${activeTheme.text}`}>
                     <LineChart className="h-3.5 w-3.5 animate-pulse" />
                     NSE · BSE · India F&O & Commodities
                   </p>
-                  <h1 className="mt-1 text-3xl font-bold tracking-tight text-zinc-50 sm:text-4xl font-display">
+                  <h1 className="mt-1 text-2xl sm:text-4xl font-bold tracking-tight text-zinc-50 font-display">
                     CROOKED Stock Intelligence
                   </h1>
                   <p className="mt-2 text-zinc-400 text-xs font-medium">
@@ -857,9 +857,9 @@ export default function Dashboard() {
                   >
                     {/* Symbol Profile & 3D Gauge Section */}
                     <section className="grid gap-6 md:grid-cols-3 border-t border-zinc-800 pt-6 items-center">
-                      <div className="md:col-span-2 space-y-4">
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-2xl font-bold text-zinc-50">{stockData.name}</h2>
+                      <div className="md:col-span-2 min-w-0 space-y-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-xl sm:text-2xl font-bold text-zinc-50 break-words">{stockData.name}</h2>
                           <button
                             onClick={handleToggleWatchlist}
                             className={`p-1.5 rounded-lg border transition-all ${
@@ -881,7 +881,7 @@ export default function Dashboard() {
                           <motion.div 
                             animate={priceDirection ? { scale: [1, 1.03, 1] } : {}}
                             transition={{ duration: 0.4 }}
-                            className={`flex items-baseline gap-3 px-5 py-3 rounded-2xl border transition-all duration-700 ${
+                            className={`flex flex-wrap items-baseline gap-x-2.5 gap-y-1 px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl border transition-all duration-700 max-w-full ${
                               priceDirection === "up" 
                                 ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-300 shadow-md shadow-emerald-500/10 scale-[1.015]" 
                                 : priceDirection === "down" 
@@ -889,12 +889,14 @@ export default function Dashboard() {
                                   : "bg-[#111115] border-zinc-800 text-zinc-50 shadow-sm"
                             }`}
                           >
-                            <IndianRupee className="h-5 w-5 text-amber-400" />
-                            <span className="text-3xl font-mono font-black tracking-tight">
-                              {currentTickedPrice.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                            <span className="inline-flex items-baseline gap-1.5">
+                              <IndianRupee className="h-4 w-4 sm:h-5 sm:w-5 text-amber-400 self-center shrink-0" />
+                              <span className="text-2xl sm:text-3xl font-mono font-black tracking-tight">
+                                {currentTickedPrice.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                              </span>
                             </span>
                             <span
-                              className={`text-sm font-bold font-mono ${isTickedPositive ? "text-emerald-400" : "text-rose-400"}`}
+                              className={`text-xs sm:text-sm font-bold font-mono ${isTickedPositive ? "text-emerald-400" : "text-rose-400"}`}
                             >
                               {isTickedPositive ? "+" : ""}
                               {tickedChange.toFixed(2)} ({tickedChangePct.toFixed(2)}%)
@@ -904,7 +906,7 @@ export default function Dashboard() {
                       </div>
 
                       {/* 3D Gauge Card */}
-                      <div className="md:col-span-1 h-full flex items-center">
+                      <div className="md:col-span-1 min-w-0 h-full flex items-center">
                         <ThreeDCard className="shadow-sm w-full">
                           <div className="bg-[#111115] rounded-2xl border border-zinc-800">
                             <ThreeDMarketGauge
@@ -918,15 +920,15 @@ export default function Dashboard() {
                     </section>
 
                     {/* Actions & Model Selector Bar */}
-                    <div className="flex flex-wrap items-center gap-4 justify-between border-b border-zinc-800 pb-4">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 sm:gap-4 justify-between border-b border-zinc-800 pb-4">
                       {/* Period selection */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         {periodOptions.map((p) => (
                           <button
                             key={p.value}
                             type="button"
                             onClick={() => setPeriod(p.value)}
-                            className={`rounded-lg px-3.5 py-2 text-xs font-semibold border transition ${
+                            className={`rounded-lg px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold border transition ${
                               period === p.value
                                 ? `text-white shadow-sm border-transparent ${activeTheme.primary}`
                                 : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
@@ -938,14 +940,14 @@ export default function Dashboard() {
                       </div>
 
                       {/* Model selection & Refresh */}
-                      <div className="flex items-center gap-3">
-                        <div className="flex items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
+                      <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto">
+                        <div className="grid grid-cols-3 sm:flex flex-1 sm:flex-initial items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
                           {MODELS.map((m) => (
                             <button
                               key={m.value}
                               type="button"
                               onClick={() => setModel(m.value)}
-                              className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg border transition ${
+                              className={`px-2 sm:px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg border transition text-center ${
                                 model === m.value
                                   ? `bg-zinc-800 border-zinc-700 shadow-sm ${activeTheme.text}`
                                   : "border-transparent text-zinc-400 hover:text-zinc-100"
@@ -963,7 +965,8 @@ export default function Dashboard() {
                              loadData();
                              loadPrediction();
                            }}
-                           className="flex items-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 transition shadow-sm"
+                           className="flex items-center justify-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 px-3 sm:px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 transition shadow-sm shrink-0"
+                           aria-label="Refresh stock data and forecast"
                         >
                           <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
                         </motion.button>
@@ -974,7 +977,7 @@ export default function Dashboard() {
                     <div className="space-y-6">
                       {/* 3D Price Chart Card */}
                       <ThreeDCard className="shadow-sm">
-                        <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6 space-y-4">
+                        <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-4 sm:p-6 space-y-4">
                           <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
                             <Activity className={`h-4 w-4 ${activeTheme.text}`} />
                             <h3 className="text-xs font-bold text-zinc-200 uppercase tracking-wider">Price & Moving Averages</h3>
@@ -985,15 +988,15 @@ export default function Dashboard() {
 
                       {/* 3D Indicator Charts Grid */}
                       <div className="grid gap-6 lg:grid-cols-2">
-                        <ThreeDCard className="shadow-sm">
-                          <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6">
+                        <ThreeDCard className="shadow-sm min-w-0">
+                          <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-4 sm:p-6">
                             <h3 className="mb-2 text-xs font-bold text-zinc-400 uppercase tracking-wider">RSI (14)</h3>
                             <IndicatorChart data={liveData} type="rsi" symbol={symbol} period={period} />
                           </div>
                         </ThreeDCard>
                         
-                        <ThreeDCard className="shadow-sm">
-                          <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6">
+                        <ThreeDCard className="shadow-sm min-w-0">
+                          <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-4 sm:p-6">
                             <h3 className="mb-2 text-xs font-bold text-zinc-400 uppercase tracking-wider">MACD</h3>
                             <IndicatorChart data={liveData} type="macd" symbol={symbol} period={period} />
                           </div>
@@ -1019,7 +1022,7 @@ export default function Dashboard() {
 
                         return (
                           <ThreeDCard className="shadow-sm">
-                            <div className="bg-[#111115] rounded-2xl border border-zinc-800 p-6 space-y-4">
+                            <div className="bg-[#111115] rounded-2xl border border-zinc-800 p-4 sm:p-6 space-y-4">
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
                                 <div>
                                   <h3 className="text-sm font-extrabold text-zinc-100 uppercase tracking-wider flex items-center gap-2">
@@ -1231,16 +1234,16 @@ export default function Dashboard() {
 
                         return (
                           <div className="grid gap-6 lg:grid-cols-3">
-                            <div className="lg:col-span-2">
+                            <div className="lg:col-span-2 min-w-0">
                               <PredictionPanel
                                 prediction={prediction}
                                 loading={predLoading}
                                 error={predError}
                               />
                             </div>
-                            <div className="lg:col-span-1">
+                            <div className="lg:col-span-1 min-w-0">
                               <ThreeDCard className="shadow-sm h-full">
-                                <div className="bg-[#111115] rounded-2xl border border-zinc-800 p-6 space-y-6 h-full flex flex-col justify-between">
+                                <div className="bg-[#111115] rounded-2xl border border-zinc-800 p-4 sm:p-6 space-y-6 h-full flex flex-col justify-between">
                                   <div className="space-y-4">
                                     <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                                       <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-wider">Technical Scorecard</h3>
@@ -1330,7 +1333,7 @@ export default function Dashboard() {
                         const latestDataPoint = stockData && stockData.data.length > 0 ? (stockData.data[stockData.data.length - 1] as any) : null;
                         return (
                           <ThreeDCard className="shadow-sm">
-                            <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6 space-y-6">
+                            <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-4 sm:p-6 space-y-6">
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
                                 <div className="flex items-center gap-2">
                                   <div className={`h-2.5 w-2.5 rounded-full animate-pulse ${activeTheme.primary}`} />
@@ -1338,7 +1341,7 @@ export default function Dashboard() {
                                 </div>
                                 
                                 {/* Sub-tabs */}
-                                <div className="flex flex-wrap gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
+                                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800 w-full sm:w-auto">
                                   {([
                                     { id: "news", label: "News & Sentiment" },
                                     { id: "institutional", label: "FII/DII Flows" },
@@ -1348,7 +1351,7 @@ export default function Dashboard() {
                                     <button
                                       key={tab.id}
                                       onClick={() => setSubTab(tab.id)}
-                                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${
+                                      className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg border transition text-center ${
                                         subTab === tab.id
                                           ? `bg-zinc-800 border-zinc-700 shadow-sm ${activeTheme.text}`
                                           : "border-transparent text-zinc-400 hover:text-zinc-100"
@@ -1490,7 +1493,7 @@ export default function Dashboard() {
                                           </p>
                                         </div>
                                       </div>
-                                      <div className="flex items-center gap-2 mt-2">
+                                      <div className="flex flex-wrap items-center gap-2 mt-2">
                                         <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[10px] font-black text-amber-300 uppercase tracking-wide">
                                           <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
                                           Simulated Data

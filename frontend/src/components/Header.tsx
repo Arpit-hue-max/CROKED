@@ -200,31 +200,36 @@ export default function Header({
   return (
     <>
       <header className="sticky top-0 z-40 w-full bg-zinc-950/85 backdrop-blur-xl border-b border-zinc-800/80 transition-colors duration-300">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
 
           {/* ── ROW 1: Logo  ·  Action controls ── */}
-          <div className="flex items-center justify-between h-14 gap-3">
+          <div className="flex items-center justify-between min-h-14 py-1.5 gap-2">
 
             {/* Logo */}
             <motion.div
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
               onClick={() => setCurrentTab("dashboard")}
-              className="group cursor-pointer shrink-0"
+              className="group cursor-pointer shrink-0 min-w-0"
             >
-              <BrandLogo size="md" />
+              <div className="sm:hidden">
+                <BrandLogo size="sm" showSubtitle={false} />
+              </div>
+              <div className="hidden sm:block">
+                <BrandLogo size="md" />
+              </div>
             </motion.div>
 
             {/* Right-side controls */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
 
               {/* Live indicator badge */}
-              <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl ${activeTheme.primary} text-white text-[10px] font-black shadow-sm`}>
-                <span className="relative flex h-2 w-2">
+              <div className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl ${activeTheme.primary} text-white text-[9px] sm:text-[10px] font-black shadow-sm`}>
+                <span className="relative flex h-1.5 w-1.5 sm:h-2 sm:w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-60" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 sm:h-2 sm:w-2 bg-white" />
                 </span>
-                LIVE
+                <span className="hidden sm:inline">LIVE</span>
               </div>
 
               {/* IST clock */}
@@ -240,29 +245,29 @@ export default function Header({
               {/* Icon: Rebranding map */}
               <button
                 onClick={() => setIsMapOpen(true)}
-                className="p-2 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 rounded-xl hover:text-amber-300 transition shadow-sm"
+                className="p-1.5 sm:p-2 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 rounded-xl hover:text-amber-300 transition shadow-sm"
                 title="Equities Rebranding Map"
               >
-                <BookOpen className="h-4 w-4" />
+                <BookOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </button>
 
               {/* Icon: Help tour */}
               <button
                 onClick={() => { setTourStep(0); setIsTourOpen(true); }}
-                className="p-2 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 rounded-xl hover:text-amber-300 transition shadow-sm"
+                className="p-1.5 sm:p-2 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 rounded-xl hover:text-amber-300 transition shadow-sm"
                 title="Feature Walkthrough"
               >
-                <HelpCircle className="h-4 w-4" />
+                <HelpCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </button>
 
               {/* Notification bell */}
               <div className="relative" ref={alertsRef}>
                 <button
                   onClick={() => setIsAlertsOpen(!isAlertsOpen)}
-                  className="p-2 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 rounded-xl hover:text-amber-300 transition shadow-sm relative"
+                  className="p-1.5 sm:p-2 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 rounded-xl hover:text-amber-300 transition shadow-sm relative"
                   title="Trading Alerts"
                 >
-                  <Bell className="h-4 w-4" />
+                  <Bell className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   {unreadCount > 0 && (
                     <span className={`absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full ${activeTheme.primary} px-1 text-[8px] font-black text-white ring-2 ring-zinc-950`}>
                       {unreadCount}
@@ -276,7 +281,7 @@ export default function Header({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 10, scale: 0.95 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute right-0 mt-2 w-80 bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl p-4 z-50 space-y-3"
+                      className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl p-4 z-50 space-y-3"
                     >
                       <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
                         <div className="flex items-center gap-1.5">
@@ -314,10 +319,10 @@ export default function Header({
               <div className="relative" ref={settingsRef}>
                 <button
                   onClick={() => setIsSettingsOpen(!isSettingsOpen)}
-                  className="p-2 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 rounded-xl hover:text-amber-300 transition shadow-sm"
+                  className="p-1.5 sm:p-2 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 rounded-xl hover:text-amber-300 transition shadow-sm"
                   title="Dashboard Settings"
                 >
-                  <Settings className="h-4 w-4" />
+                  <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 </button>
                 <AnimatePresence>
                   {isSettingsOpen && (
@@ -326,7 +331,7 @@ export default function Header({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 10, scale: 0.95 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute right-0 mt-2 w-64 bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl p-4 z-50 space-y-4"
+                      className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-64 bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl p-4 z-50 space-y-4"
                     >
                       <div className="flex items-center gap-1.5 border-b border-zinc-800 pb-2">
                         <Settings className={`h-4 w-4 ${activeTheme.text}`} />
@@ -363,7 +368,7 @@ export default function Header({
               {/* Login / User profile */}
               {user ? (
                 <div
-                  className="flex items-center gap-2 bg-zinc-900 border border-amber-500/30 pl-3 pr-2 py-1.5 rounded-xl text-xs font-semibold text-zinc-200 shadow-sm"
+                  className="flex items-center gap-1.5 sm:gap-2 bg-zinc-900 border border-amber-500/30 pl-2 sm:pl-3 pr-1.5 sm:pr-2 py-1 sm:py-1.5 rounded-xl text-xs font-semibold text-zinc-200 shadow-sm"
                   title={`Signed in as ${user.email}`}
                 >
                   <UserIcon className="h-3.5 w-3.5 text-amber-400 shrink-0" />
@@ -371,7 +376,7 @@ export default function Header({
                   <button
                     type="button"
                     onClick={onLogout}
-                    className="text-rose-400 hover:text-rose-300 transition flex items-center gap-1 border-l border-zinc-800 pl-2 ml-1 text-[11px] cursor-pointer"
+                    className="text-rose-400 hover:text-rose-300 transition flex items-center gap-1 border-l border-zinc-800 pl-1.5 sm:pl-2 sm:ml-1 text-[11px] cursor-pointer"
                     title="Sign out"
                   >
                     <LogOut className="h-3.5 w-3.5" />
@@ -381,7 +386,7 @@ export default function Header({
               ) : (
                 <Link
                   href="/login"
-                  className={`flex items-center gap-1.5 rounded-xl ${activeTheme.primary} ${activeTheme.hoverBg} text-white px-3.5 py-2 text-xs font-bold transition shadow-md ${activeTheme.shadow}`}
+                  className={`flex items-center gap-1.5 rounded-xl ${activeTheme.primary} ${activeTheme.hoverBg} text-white px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-bold transition shadow-md ${activeTheme.shadow}`}
                 >
                   <LogIn className="h-3.5 w-3.5" />
                   <span>Login</span>
@@ -392,29 +397,29 @@ export default function Header({
           </div>
 
           {/* ── ROW 2: Nav tabs  ·  Index price chips ── */}
-          <div className="flex items-center justify-between gap-3 pb-2 border-t border-zinc-800/70">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 pb-2.5 border-t border-zinc-800/70">
 
             {/* Left: page tabs + market type switcher */}
-            <div className="flex items-center gap-2 pt-2">
-              <div className="flex items-center gap-0.5 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 w-full md:w-auto">
+              <div className="grid grid-cols-2 sm:flex items-center gap-0.5 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800 w-full sm:w-auto">
                 <button
                   onClick={() => setCurrentTab("dashboard")}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${currentTab === "dashboard" ? `bg-zinc-800 ${activeTheme.text} shadow-sm` : "text-zinc-400 hover:text-zinc-100"}`}
+                  className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap ${currentTab === "dashboard" ? `bg-zinc-800 ${activeTheme.text} shadow-sm` : "text-zinc-400 hover:text-zinc-100"}`}
                 >
-                  <LayoutDashboard className="h-3.5 w-3.5" />
+                  <LayoutDashboard className="h-3.5 w-3.5 shrink-0" />
                   <span>Dashboard</span>
                 </button>
                 <button
                   onClick={() => setCurrentTab("drift")}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${currentTab === "drift" ? `bg-zinc-800 ${activeTheme.text} shadow-sm` : "text-zinc-400 hover:text-zinc-100"}`}
+                  className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap ${currentTab === "drift" ? `bg-zinc-800 ${activeTheme.text} shadow-sm` : "text-zinc-400 hover:text-zinc-100"}`}
                 >
-                  <Gauge className="h-3.5 w-3.5" />
+                  <Gauge className="h-3.5 w-3.5 shrink-0" />
                   <span>Drift Monitor</span>
                 </button>
               </div>
 
               {currentTab === "dashboard" && (
-                <div className="flex items-center gap-0.5 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800">
+                <div className="grid grid-cols-3 sm:flex items-center gap-0.5 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800 w-full sm:w-auto">
                   {[
                     { value: "stocks", label: "Stocks" },
                     { value: "fno", label: "F&O" },
@@ -423,7 +428,7 @@ export default function Header({
                     <button
                       key={m.value}
                       onClick={() => setMarketType(m.value as "stocks" | "fno" | "commodity")}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg transition ${marketType === m.value ? `bg-zinc-800 ${activeTheme.text} shadow-sm` : "text-zinc-400 hover:text-zinc-100"}`}
+                      className={`px-2 sm:px-3 py-1.5 text-xs font-bold rounded-lg transition text-center whitespace-nowrap ${marketType === m.value ? `bg-zinc-800 ${activeTheme.text} shadow-sm` : "text-zinc-400 hover:text-zinc-100"}`}
                     >
                       {m.label}
                     </button>

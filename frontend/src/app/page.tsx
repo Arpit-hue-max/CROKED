@@ -28,7 +28,7 @@ export default function Home() {
               <span>·</span>
               <span>Indian Stock Market ML Analytics Platform</span>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-4">
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-center">
               <span>© 2025 CROOKED</span>
               <span>·</span>
               <Link href="/about" className="text-zinc-400 hover:text-amber-300 transition underline underline-offset-2">Methodology &amp; Disclaimer</Link>

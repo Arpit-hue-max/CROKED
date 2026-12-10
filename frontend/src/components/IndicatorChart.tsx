@@ -127,9 +127,14 @@ export default function IndicatorChart({
       }
     };
     window.addEventListener("resize", handleResize);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
+    if (observer && containerRef.current) {
+      observer.observe(containerRef.current);
+    }
 
     return () => {
       window.removeEventListener("resize", handleResize);
+      observer?.disconnect();
       clearTimeout(fitTimer);
       chart.remove();
       chartRef.current = null;

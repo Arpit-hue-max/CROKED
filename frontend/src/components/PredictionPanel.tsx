@@ -44,11 +44,13 @@ export default function PredictionPanel({
   return (
     <div className="space-y-4">
       <ThreeDCard disabled={disabled3D} className="shadow-sm">
-        <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-6 space-y-6">
-          <div className="flex items-center gap-2 border-b border-zinc-800 pb-3">
-            <Target className="h-5 w-5 text-amber-400" />
-            <h2 className="text-sm font-bold text-zinc-100 uppercase tracking-wider">ML Forecast Metrics</h2>
-            <span className="ml-auto rounded-full bg-zinc-900 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-300 border border-zinc-800">
+        <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-4 sm:p-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+            <div className="flex items-center gap-2">
+              <Target className="h-5 w-5 text-amber-400 shrink-0" />
+              <h2 className="text-sm font-bold text-zinc-100 uppercase tracking-wider">ML Forecast Metrics</h2>
+            </div>
+            <span className="rounded-full bg-zinc-900 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-300 border border-zinc-800">
               {prediction.model}
             </span>
           </div>
@@ -130,11 +132,11 @@ export default function PredictionPanel({
             <table className="w-full text-xs text-left">
               <thead>
                 <tr className="border-b border-zinc-800 text-zinc-400 font-bold uppercase tracking-wider">
-                  <th className="pb-2 pr-4">Day</th>
-                  <th className="pb-2 pr-4">Price (₹)</th>
-                  <th className="pb-2 pr-4">Return %</th>
-                  <th className="pb-2 pr-4">Lower Bound</th>
-                  <th className="pb-2">Upper Bound</th>
+                  <th className="pb-2 pr-3 whitespace-nowrap">Day</th>
+                  <th className="pb-2 pr-3 whitespace-nowrap">Price (₹)</th>
+                  <th className="pb-2 pr-3 whitespace-nowrap">Return %</th>
+                  <th className="pb-2 pr-3 whitespace-nowrap">Lower Bound</th>
+                  <th className="pb-2 whitespace-nowrap">Upper Bound</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/70 text-zinc-300 font-medium">
@@ -144,17 +146,17 @@ export default function PredictionPanel({
                     key={f.day} 
                     className="hover:bg-zinc-900/70 transition duration-150 cursor-default"
                   >
-                    <td className="py-2.5 pr-4 font-semibold text-zinc-400">+{f.day} Day</td>
-                    <td className="py-2.5 pr-4 font-mono font-bold text-zinc-100">
+                    <td className="py-2.5 pr-3 font-semibold text-zinc-400 whitespace-nowrap">+{f.day} Day</td>
+                    <td className="py-2.5 pr-3 font-mono font-bold text-zinc-100 whitespace-nowrap">
                       ₹{f.predicted_price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                     </td>
-                    <td className={`py-2.5 pr-4 font-mono font-bold ${f.predicted_return_pct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                    <td className={`py-2.5 pr-3 font-mono font-bold whitespace-nowrap ${f.predicted_return_pct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                       {f.predicted_return_pct >= 0 ? "+" : ""}{f.predicted_return_pct}%
                     </td>
-                    <td className="py-2.5 pr-4 font-mono text-zinc-400">
+                    <td className="py-2.5 pr-3 font-mono text-zinc-400 whitespace-nowrap">
                       ₹{f.lower_bound.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                     </td>
-                    <td className="py-2.5 font-mono text-zinc-400">
+                    <td className="py-2.5 font-mono text-zinc-400 whitespace-nowrap">
                       ₹{f.upper_bound.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                     </td>
                   </motion.tr>
